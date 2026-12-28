@@ -4,7 +4,7 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { colors } from './colors.js';
-import { copyDir, applyLaravelOverlay } from './generator.js';
+import { copyDir, applyBackendOverlay } from './generator.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,7 +25,7 @@ function parseArgs() {
     projectName: '',
     language: '', // 'ts' or 'js'
     frontend: '', // 'react', 'vue' or 'svelte'
-    backend: '',  // 'bun', 'node' or 'laravel'
+    backend: '',  // 'bun', 'node', 'laravel', 'django', 'fastapi' or 'gin'
     install: null,
     pm: '',
     help: false
@@ -51,6 +51,12 @@ function parseArgs() {
       options.backend = 'node';
     } else if (arg === '--laravel' || arg === '--php') {
       options.backend = 'laravel';
+    } else if (arg === '--django') {
+      options.backend = 'django';
+    } else if (arg === '--fastapi') {
+      options.backend = 'fastapi';
+    } else if (arg === '--gin' || arg === '--go') {
+      options.backend = 'gin';
     } else if (arg === '--install') {
       options.install = true;
     } else if (arg === '--no-install') {
@@ -90,9 +96,9 @@ function prompt(question, defaultVal = '') {
   });
 }
 
-function hasCommand(cmd) {
+function hasCommand(cmd, versionFlag = '--version') {
   try {
-    execSync(`${cmd} --version`, { stdio: 'ignore' });
+    execSync(`${cmd} ${versionFlag}`, { stdio: 'ignore' });
     return true;
   } catch {
     return false;
@@ -128,6 +134,9 @@ ${colors.bold('OPTIONS:')}
   ${colors.green('--bun, --elysia')}       Use Bun + Elysia backend (match-nexx style)
   ${colors.green('--node, --express')}     Use Node.js + Express backend (universal)
   ${colors.green('--laravel, --php')}      Use PHP + Laravel backend
+  ${colors.green('--django')}              Use Python + Django backend
+  ${colors.green('--fastapi')}             Use Python + FastAPI backend
+  ${colors.green('--gin, --go')}           Use Go + Gin backend
   ${colors.green('--install')}             Automatically install dependencies
   ${colors.green('--no-install')}          Skip dependency installation
   ${colors.green('--pm <npm|pnpm|bun|yarn>')} Package manager to use
@@ -175,9 +184,9 @@ async function main() {
   // 2. Language: TypeScript or JavaScript
   let language = options.language;
   if (!language) {
-    console.log(`\n${colors.bold('?')} ${colors.cyan('Select language (frontend & Bun/Node backend):')}`);
-    console.log(`  ${colors.cyan('1)')} TypeScript ${colors.gray('(Vite TS + TS backend; Laravel stays PHP)')} ${colors.green('[Recommended]')}`);
-    console.log(`  ${colors.cyan('2)')} JavaScript ${colors.gray('(Vite JS + JS backend; Laravel stays PHP)')}`);
+    console.log(`\n${colors.bold('?')} ${colors.cyan('Select language (frontend & JS backends):')}`);
+    console.log(`  ${colors.cyan('1)')} TypeScript ${colors.gray('(Vite TS; Bun/Node use TS; Laravel/Python/Go stay native)')} ${colors.green('[Recommended]')}`);
+    console.log(`  ${colors.cyan('2)')} JavaScript ${colors.gray('(Vite JS; Bun/Node use JS; Laravel/Python/Go stay native)')}`);
     const choice = await prompt(`  Enter choice (1-2)`, '1');
     language = choice === '2' ? 'js' : 'ts';
   }
@@ -193,11 +202,13 @@ async function main() {
     frontend = ({ '2': 'vue', '3': 'svelte' })[choice] || 'react';
   }
 
-  // 4. Backend: Bun + Elysia, Node + Express, or PHP + Laravel
+  // 4. Backend: Bun + Elysia, Node + Express, PHP + Laravel, Python + Django/FastAPI, Go + Gin
   const bunInstalled = hasCommand('bun');
   const phpInstalled = hasCommand('php');
   const composerInstalled = hasCommand('composer');
   const laravelAvailable = phpInstalled && composerInstalled;
+  const pythonInstalled = hasCommand('python3') || hasCommand('python');
+  const goInstalled = hasCommand('go', 'version');
   let backend = options.backend;
   if (!backend) {
     console.log(`\n${colors.bold('?')} ${colors.cyan('Select backend runtime & framework:')}`);
@@ -211,10 +222,19 @@ async function main() {
     const laravelTag = laravelAvailable
       ? colors.gray('(PHP 8.2+ Artisan framework)')
       : colors.yellow('(Requires PHP 8.2+ & Composer - not found in PATH)');
+    const pythonTag = pythonInstalled
+      ? colors.gray('(Python 3.10+ framework)')
+      : colors.yellow('(Requires Python 3.10+ - not found in PATH)');
+    const goTag = goInstalled
+      ? colors.gray('(Go 1.23+ framework)')
+      : colors.yellow('(Requires Go 1.23+ - not found in PATH)');
     console.log(`  ${colors.cyan('3)')} Laravel ${laravelTag}`);
+    console.log(`  ${colors.cyan('4)')} Django ${pythonTag}`);
+    console.log(`  ${colors.cyan('5)')} FastAPI ${pythonTag}`);
+    console.log(`  ${colors.cyan('6)')} Go + Gin ${goTag}`);
     const defaultChoice = bunInstalled ? '1' : '2';
-    const choice = await prompt(`  Enter choice (1-3)`, defaultChoice);
-    backend = ({ '2': 'node', '3': 'laravel' })[choice] || 'bun';
+    const choice = await prompt(`  Enter choice (1-6)`, defaultChoice);
+    backend = ({ '2': 'node', '3': 'laravel', '4': 'django', '5': 'fastapi', '6': 'gin' })[choice] || 'bun';
   }
 
   if (backend === 'bun' && !bunInstalled) {
@@ -227,6 +247,20 @@ async function main() {
     console.log(colors.yellow(`\n⚠️  Warning: PHP and/or Composer was not found in your PATH.`));
     console.log(colors.yellow(`   The Laravel backend requires PHP 8.2+ and Composer.`));
     console.log(colors.yellow(`   Install them from https://www.php.net and https://getcomposer.org\n`));
+  }
+
+  const isPythonBackend = backend === 'django' || backend === 'fastapi';
+  if (isPythonBackend && !pythonInstalled) {
+    console.log(colors.yellow(`\n⚠️  Warning: Python was not found in your PATH.`));
+    console.log(colors.yellow(`   The ${backend === 'django' ? 'Django' : 'FastAPI'} backend requires Python 3.10+.`));
+    console.log(colors.yellow(`   Install Python from https://www.python.org\n`));
+  }
+
+  const isGoBackend = backend === 'gin';
+  if (isGoBackend && !goInstalled) {
+    console.log(colors.yellow(`\n⚠️  Warning: Go was not found in your PATH.`));
+    console.log(colors.yellow(`   The Go + Gin backend requires Go 1.23+.`));
+    console.log(colors.yellow(`   Install Go from https://go.dev/dl/\n`));
   }
 
   // 5. Package Manager selection
@@ -285,10 +319,19 @@ async function main() {
   }
 
   const isLaravel = backend === 'laravel';
+  const isOverlayBackend = isLaravel || isPythonBackend || isGoBackend;
   const frontendLabel = frontend === 'vue' ? 'Vue 3' : frontend === 'svelte' ? 'Svelte 5' : 'React 19';
-  const backendLabel = backend === 'bun' ? 'Bun + Elysia' : backend === 'laravel' ? 'PHP + Laravel' : 'Node.js + Express';
+  const backendLabels = {
+    bun: 'Bun + Elysia',
+    node: 'Node.js + Express',
+    laravel: 'PHP + Laravel',
+    django: 'Python + Django',
+    fastapi: 'Python + FastAPI',
+    gin: 'Go + Gin'
+  };
+  const backendLabel = backendLabels[backend] || backendLabels.node;
   const frontendPrefix = frontend === 'react' ? '' : `${frontend}-`;
-  const templateKey = `${frontendPrefix}${language}-${isLaravel ? 'node' : backend}`;
+  const templateKey = `${frontendPrefix}${language}-${isOverlayBackend ? 'node' : backend}`;
   const templateDir = path.join(__dirname, 'templates', templateKey);
 
   if (!fs.existsSync(templateDir)) {
@@ -322,17 +365,17 @@ async function main() {
 
   copyDir(templateDir, targetDir, replacements);
 
-  if (isLaravel) {
-    applyLaravelOverlay(
+  if (isOverlayBackend) {
+    applyBackendOverlay(
       targetDir,
-      path.join(__dirname, 'templates', '_laravel'),
+      path.join(__dirname, 'templates', `_${backend}`),
       replacements,
-      { language, scriptRun }
+      { language, scriptRun, backend }
     );
   }
 
   // Package-manager-specific configuration
-  if (pm === 'pnpm' && !isLaravel) {
+  if (pm === 'pnpm' && !isOverlayBackend) {
     // Generate pnpm-workspace.yaml so root and backend are treated as workspaces
     const pnpmWorkspacePath = path.join(targetDir, 'pnpm-workspace.yaml');
     if (!fs.existsSync(pnpmWorkspacePath)) {
@@ -350,7 +393,7 @@ async function main() {
       fs.writeFileSync(rootLockPath, '# yarn lockfile v1\n', 'utf-8');
     }
     const backendDir = path.join(targetDir, 'backend');
-    if (!isLaravel && fs.existsSync(backendDir)) {
+    if (!isOverlayBackend && fs.existsSync(backendDir)) {
       const backendLockPath = path.join(backendDir, 'yarn.lock');
       if (!fs.existsSync(backendLockPath)) {
         fs.writeFileSync(backendLockPath, '# yarn lockfile v1\n', 'utf-8');
@@ -365,7 +408,7 @@ async function main() {
     shouldInstall = installChoice.toLowerCase() !== 'n';
   }
 
-  let backendSetupDone = !isLaravel;
+  let backendSetupDone = !isOverlayBackend;
 
   if (shouldInstall) {
     console.log(`\n${colors.bold('Installing dependencies with ' + pm + '...')}`);
@@ -384,6 +427,29 @@ async function main() {
           backendSetupDone = true;
         } else {
           console.log(colors.yellow('\nSkipping Laravel backend setup: PHP and/or Composer was not found.'));
+        }
+      } else if (isPythonBackend) {
+        const pythonCmd = hasCommand('python3') ? 'python3' : (hasCommand('python') ? 'python' : null);
+        if (pythonCmd) {
+          console.log(colors.gray(`$ cd ${targetName}/backend && ${pythonCmd} -m venv .venv`));
+          execSync(`${pythonCmd} -m venv .venv`, { cwd: backendDir, stdio: 'inherit' });
+
+          const venvPython = process.platform === 'win32'
+            ? path.join('.venv', 'Scripts', 'python.exe')
+            : path.join('.venv', 'bin', 'python');
+          console.log(colors.gray(`$ cd ${targetName}/backend && "${venvPython}" -m pip install -r requirements.txt`));
+          execSync(`"${venvPython}" -m pip install -r requirements.txt`, { cwd: backendDir, stdio: 'inherit' });
+          backendSetupDone = true;
+        } else {
+          console.log(colors.yellow(`\nSkipping ${backend === 'django' ? 'Django' : 'FastAPI'} backend setup: Python was not found.`));
+        }
+      } else if (isGoBackend) {
+        if (goInstalled) {
+          console.log(colors.gray(`$ cd ${targetName}/backend && go mod tidy`));
+          execSync('go mod tidy', { cwd: backendDir, stdio: 'inherit' });
+          backendSetupDone = true;
+        } else {
+          console.log(colors.yellow('\nSkipping Gin backend setup: Go was not found.'));
         }
       } else {
         const backendModules = path.join(backendDir, 'node_modules');
@@ -412,6 +478,8 @@ ${colors.bold('Inside that directory, you can run:')}
   ${colors.cyan(`cd ${targetName}`)}
   ${!shouldInstall ? colors.cyan(`${pm} install`) : ''}
   ${isLaravel && !backendSetupDone ? colors.cyan('cd backend && composer install && composer setup && cd ..') : ''}
+  ${isPythonBackend && !backendSetupDone ? colors.cyan('cd backend && python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && cd ..') : ''}
+  ${isGoBackend && !backendSetupDone ? colors.cyan('cd backend && go mod tidy && cd ..') : ''}
 
   ${colors.bold('1. Development Mode (Runs Frontend + Proxies /api to Backend):')}
      ${colors.cyan(`${displayRun} dev:full`)}

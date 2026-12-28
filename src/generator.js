@@ -31,10 +31,10 @@ export function copyDir(src, dest, replacements = {}) {
   }
 }
 
-export function applyLaravelOverlay(targetDir, overlayDir, replacements, { language, scriptRun }) {
+export function applyBackendOverlay(targetDir, overlayDir, replacements, { language, scriptRun, backend }) {
   const backendDir = path.join(targetDir, 'backend');
 
-  // Replace the JS/TS backend from the base template with the shared Laravel backend.
+  // Replace the JS/TS backend from the base template with the shared backend.
   fs.rmSync(backendDir, { recursive: true, force: true });
   copyDir(overlayDir, targetDir, replacements);
 
@@ -42,22 +42,48 @@ export function applyLaravelOverlay(targetDir, overlayDir, replacements, { langu
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
 
   delete pkg.workspaces;
-  pkg.scripts['dev:server'] = 'cd backend && php artisan serve --host=0.0.0.0 --port=3000';
-  pkg.scripts.build = pkg.scripts.build.replace(` && ${scriptRun} build:backend`, '');
-  delete pkg.scripts['build:backend'];
-  pkg.scripts.start = 'cd backend && php artisan serve --host=0.0.0.0 --port=3000';
-  pkg.scripts['install:backend'] = 'cd backend && composer install';
+
+  if (backend === 'gin') {
+    // Keep the frontend + Go backend build chain from the base template.
+    pkg.scripts['dev:server'] = 'cd backend && go run .';
+    pkg.scripts['build:backend'] = 'cd backend && go build -o bin/server .';
+    pkg.scripts.start = 'cd backend && ./bin/server';
+    pkg.scripts['install:backend'] = 'cd backend && go mod tidy';
+  } else {
+    pkg.scripts.build = pkg.scripts.build.replace(` && ${scriptRun} build:backend`, '');
+    delete pkg.scripts['build:backend'];
+
+    const pythonInstall = 'cd backend && python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt';
+
+    if (backend === 'laravel') {
+      pkg.scripts['dev:server'] = 'cd backend && php artisan serve --host=0.0.0.0 --port=3000';
+      pkg.scripts.start = 'cd backend && php artisan serve --host=0.0.0.0 --port=3000';
+      pkg.scripts['install:backend'] = 'cd backend && composer install';
+    } else if (backend === 'django') {
+      pkg.scripts['dev:server'] = 'cd backend && .venv/bin/python manage.py runserver 0.0.0.0:3000';
+      pkg.scripts.start = 'cd backend && .venv/bin/gunicorn config.wsgi:application --bind 0.0.0.0:3000';
+      pkg.scripts['install:backend'] = pythonInstall;
+    } else if (backend === 'fastapi') {
+      pkg.scripts['dev:server'] = 'cd backend && .venv/bin/uvicorn app.main:app --reload --host 0.0.0.0 --port 3000';
+      pkg.scripts.start = 'cd backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 3000';
+      pkg.scripts['install:backend'] = pythonInstall;
+    } else {
+      throw new Error(`Unknown overlay backend: ${backend}`);
+    }
+  }
 
   fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf-8');
 
-  // Laravel keeps its front controller in backend/public/index.php, so Vite must
-  // not empty the public directory when building the frontend.
-  const viteConfigPath = path.join(targetDir, language === 'ts' ? 'vite.config.ts' : 'vite.config.js');
-  const viteConfig = fs.readFileSync(viteConfigPath, 'utf-8').replace(
-    /emptyOutDir:\s*true,?/,
-    "emptyOutDir: false, // Keep Laravel's public/index.php"
-  );
-  fs.writeFileSync(viteConfigPath, viteConfig, 'utf-8');
+  if (backend === 'laravel') {
+    // Laravel keeps its front controller in backend/public/index.php, so Vite must
+    // not empty the public directory when building the frontend.
+    const viteConfigPath = path.join(targetDir, language === 'ts' ? 'vite.config.ts' : 'vite.config.js');
+    const viteConfig = fs.readFileSync(viteConfigPath, 'utf-8').replace(
+      /emptyOutDir:\s*true,?/,
+      "emptyOutDir: false, // Keep Laravel's public/index.php"
+    );
+    fs.writeFileSync(viteConfigPath, viteConfig, 'utf-8');
+  }
 }
 
 export function getAvailableTemplates() {
