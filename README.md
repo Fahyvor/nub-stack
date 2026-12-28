@@ -1,6 +1,6 @@
 # nub-stack
 
-> The Dual-Mode Full-Stack Scaffolder for React, Vue, JavaScript and TypeScript.
+> The Dual-Mode Full-Stack Scaffolder for React, Vue, Svelte, JavaScript, TypeScript and Laravel/PHP.
 > Inspired by the architectural elegance of **match-nexx**.
 
 `nub-stack` is an ultra-fast CLI library to spin up full-stack projects configured with an intuitive, unified serving cycle:
@@ -41,10 +41,12 @@ Interactive prompts or CLI flags let you customize your project:
 ### 1. Frontend Framework
 - **React 19**: Vite + `@vitejs/plugin-react` (default).
 - **Vue 3**: Vite + `@vitejs/plugin-vue` with `<script setup>` single-file components.
+- **Svelte 5**: Vite + `@sveltejs/vite-plugin-svelte` with `.svelte` single-file components and runes (`$state`). TypeScript projects include `svelte-check`.
 
 ### 2. Language Options
-- **TypeScript**: Complete end-to-end typing for both frontend and backend routes.
-- **JavaScript**: Clean, modern ES modules for both frontend and backend.
+- **TypeScript**: Complete end-to-end typing for the frontend and Bun/Node backend routes.
+- **JavaScript**: Clean, modern ES modules for the frontend and Bun/Node backend.
+- **Laravel backend**: Always PHP, regardless of the selected frontend language. The language option controls the Vite frontend.
 
 ### 3. Styling
 - **Tailwind CSS v4**: Preconfigured on all frontend templates using `@tailwindcss/vite` and `@import "tailwindcss";` (no `tailwind.config.js` needed).
@@ -52,9 +54,10 @@ Interactive prompts or CLI flags let you customize your project:
 ### 4. Backend Options
 - **Bun + Elysia**: Ultra-fast, lightweight HTTP framework (the signature architecture used in `match-nexx`).
 - **Node.js + Express**: Universal compatibility for any standard Node environment or host.
+- **PHP + Laravel**: Full Laravel 12 application with `routes/api.php` for API endpoints, `php artisan serve` in development, and an SPA fallback for the built frontend in production. Requires PHP 8.2+ and Composer. Composer dependencies are installed and initialized (`composer setup`) automatically when `--install` is used.
 
 ### 5. Package Managers
-Full, native support with automatic workspaces for:
+The package manager handles frontend dependencies. Bun and Node backends are JavaScript workspaces; Laravel uses Composer for backend dependencies. Full, native support with automatic workspaces for:
 - **npm**: Uses standard npm workspaces (`workspaces: ["backend"]`).
 - **pnpm**: Configures `pnpm-workspace.yaml` and enables native build scripts (`onlyBuiltDependencies: ["esbuild"]`).
 - **yarn**: Full Yarn Berry (v2+) & Yarn Classic support with `.yarnrc.yml` (`nodeLinker: node-modules`) and independent lockfiles.
@@ -70,12 +73,14 @@ npx nub-stack [project-name] [options]
 
 | Flag | Description |
 |------|-------------|
-| `--ts, --typescript` | Use TypeScript for both frontend and backend |
-| `--js, --javascript` | Use JavaScript for both frontend and backend |
+| `--ts, --typescript` | Use TypeScript for frontend (and Bun/Node backend) |
+| `--js, --javascript` | Use JavaScript for frontend (and Bun/Node backend) |
 | `--react, --reactjs` | Use React 19 frontend (default) |
 | `--vue, --vuejs` | Use Vue 3 frontend |
+| `--svelte, --sveltejs` | Use Svelte 5 frontend |
 | `--bun, --elysia` | Use Bun + Elysia backend |
 | `--node, --express` | Use Node.js + Express backend |
+| `--laravel, --php` | Use PHP + Laravel backend |
 | `--install` | Automatically install dependencies |
 | `--no-install` | Skip installing dependencies |
 | `--pm <npm\|pnpm\|bun\|yarn>` | Explicit package manager to use |
@@ -103,6 +108,21 @@ npx nub-stack my-app --ts --vue --node --npm
 
 # JavaScript + Vue 3 + Bun + Elysia with bun
 npx nub-stack my-app --js --vue --bun --pm bun
+
+# TypeScript + React + Laravel with npm (also installs Composer deps & runs composer setup)
+npx nub-stack my-app --ts --react --laravel --npm --install
+
+# JavaScript + Vue 3 + Laravel with pnpm
+npx nub-stack my-app --js --vue --laravel --pnpm
+
+# TypeScript + Svelte 5 + Node.js Express with npm
+npx nub-stack my-app --ts --svelte --node --npm
+
+# JavaScript + Svelte 5 + Bun + Elysia with bun
+npx nub-stack my-app --js --svelte --bun --pm bun
+
+# TypeScript + Svelte 5 + Laravel with npm
+npx nub-stack my-app --ts --svelte --laravel --npm
 ```
 
 ---
@@ -117,9 +137,10 @@ my-app/
 │   ├── public/               # Target directory for built frontend assets
 │   ├── .env.example
 │   └── package.json
-├── src/                      # Frontend application (React 19 or Vue 3)
+├── src/                      # Frontend application (React 19, Vue 3 or Svelte 5)
 │   ├── App.tsx               # React: styled with Tailwind CSS v4 & demonstrates /api/health
 │   ├── App.vue               # Vue 3 alternative (<script setup> SFC)
+│   ├── App.svelte            # Svelte 5 alternative (runes SFC)
 │   ├── main.tsx / main.ts    # Frontend entrypoint
 │   └── index.css             # Tailwind CSS v4 entrypoint (@import "tailwindcss")
 ├── index.html
@@ -127,6 +148,37 @@ my-app/
 ├── package.json              # Unified dev & build scripts
 └── README.md
 ```
+
+### Laravel Backend Structure (`--laravel`)
+
+```
+my-app/
+├── backend/                  # Laravel 12 application (Composer project)
+│   ├── app/
+│   ├── bootstrap/app.php     # Registers routes/api.php under /api
+│   ├── config/
+│   ├── database/
+│   ├── public/
+│   │   ├── index.php         # Laravel front controller (preserved by Vite build)
+│   │   ├── .htaccess
+│   │   ├── index.html        # Built frontend (generated)
+│   │   └── assets/           # Built frontend assets (generated)
+│   ├── routes/
+│   │   ├── api.php           # API routes (/api/health, /api/hello)
+│   │   └── web.php           # SPA fallback serving public/index.html
+│   ├── composer.json
+│   └── .env.example
+├── src/
+├── vite.config.ts            # outDir: ./backend/public, emptyOutDir: false
+├── package.json              # Scripts run php artisan serve for the backend
+└── README.md
+```
+
+Setup/install scripts for Laravel:
+- `npm run dev:full` runs Vite and `php artisan serve` together.
+- `npm run build` builds the frontend into `backend/public` while keeping Laravel's `index.php`.
+- `npm start` starts Laravel on port `3000`.
+- `composer setup` (inside `backend/`) creates `.env` + SQLite database, generates `APP_KEY`, and runs migrations.
 
 ---
 
@@ -155,7 +207,8 @@ my-app/
 - The backend serves:
   - `/api/*` -> Handled by backend route handlers.
   - `/assets/*` -> Direct static asset serving with caching.
-  - `/*` -> SPA fallback returning `index.html` for frontend client-side router (e.g. React Router / Vue Router).
+  - `/*` -> SPA fallback returning `index.html` for the frontend client-side router.
+- With **Laravel**, `backend/public` is Laravel's public directory: Vite writes the compiled frontend there with `emptyOutDir: false` so `index.php` and `.htaccess` stay intact. API endpoints live in `backend/routes/api.php`, and the SPA fallback in `backend/routes/web.php` returns the built `index.html` for non-API routes.
 
 ---
 

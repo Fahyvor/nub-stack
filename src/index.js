@@ -4,7 +4,7 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { colors } from './colors.js';
-import { copyDir } from './generator.js';
+import { copyDir, applyLaravelOverlay } from './generator.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,8 +24,8 @@ function parseArgs() {
   const options = {
     projectName: '',
     language: '', // 'ts' or 'js'
-    frontend: '', // 'react' or 'vue'
-    backend: '',  // 'bun' or 'node'
+    frontend: '', // 'react', 'vue' or 'svelte'
+    backend: '',  // 'bun', 'node' or 'laravel'
     install: null,
     pm: '',
     help: false
@@ -41,12 +41,16 @@ function parseArgs() {
       options.language = 'js';
     } else if (arg === '--vue' || arg === '--vuejs') {
       options.frontend = 'vue';
+    } else if (arg === '--svelte' || arg === '--sveltejs') {
+      options.frontend = 'svelte';
     } else if (arg === '--react' || arg === '--reactjs') {
       options.frontend = 'react';
     } else if (arg === '--bun' || arg === '--elysia') {
       options.backend = 'bun';
     } else if (arg === '--node' || arg === '--express') {
       options.backend = 'node';
+    } else if (arg === '--laravel' || arg === '--php') {
+      options.backend = 'laravel';
     } else if (arg === '--install') {
       options.install = true;
     } else if (arg === '--no-install') {
@@ -116,12 +120,14 @@ ${colors.bold('USAGE:')}
   ${colors.cyan('bun create nub-stack')} [project-name] [options]
 
 ${colors.bold('OPTIONS:')}
-  ${colors.green('--ts, --typescript')}    Use TypeScript for both frontend & backend
-  ${colors.green('--js, --javascript')}    Use JavaScript for both frontend & backend
+  ${colors.green('--ts, --typescript')}    Use TypeScript for frontend (and Bun/Node backend)
+  ${colors.green('--js, --javascript')}    Use JavaScript for frontend (and Bun/Node backend)
   ${colors.green('--react, --reactjs')}    Use React 19 frontend (default)
   ${colors.green('--vue, --vuejs')}        Use Vue 3 frontend
+  ${colors.green('--svelte, --sveltejs')}  Use Svelte 5 frontend
   ${colors.green('--bun, --elysia')}       Use Bun + Elysia backend (match-nexx style)
   ${colors.green('--node, --express')}     Use Node.js + Express backend (universal)
+  ${colors.green('--laravel, --php')}      Use PHP + Laravel backend
   ${colors.green('--install')}             Automatically install dependencies
   ${colors.green('--no-install')}          Skip dependency installation
   ${colors.green('--pm <npm|pnpm|bun|yarn>')} Package manager to use
@@ -169,25 +175,29 @@ async function main() {
   // 2. Language: TypeScript or JavaScript
   let language = options.language;
   if (!language) {
-    console.log(`\n${colors.bold('?')} ${colors.cyan('Select language:')}`);
-    console.log(`  ${colors.cyan('1)')} TypeScript ${colors.gray('(Vite TS + Backend TS)')} ${colors.green('[Recommended]')}`);
-    console.log(`  ${colors.cyan('2)')} JavaScript ${colors.gray('(Vite JS + Backend JS)')}`);
+    console.log(`\n${colors.bold('?')} ${colors.cyan('Select language (frontend & Bun/Node backend):')}`);
+    console.log(`  ${colors.cyan('1)')} TypeScript ${colors.gray('(Vite TS + TS backend; Laravel stays PHP)')} ${colors.green('[Recommended]')}`);
+    console.log(`  ${colors.cyan('2)')} JavaScript ${colors.gray('(Vite JS + JS backend; Laravel stays PHP)')}`);
     const choice = await prompt(`  Enter choice (1-2)`, '1');
     language = choice === '2' ? 'js' : 'ts';
   }
 
-  // 3. Frontend: React or Vue
+  // 3. Frontend: React, Vue, or Svelte
   let frontend = options.frontend;
   if (!frontend) {
     console.log(`\n${colors.bold('?')} ${colors.cyan('Select frontend framework:')}`);
     console.log(`  ${colors.cyan('1)')} React ${colors.gray('(React 19 + Vite)')} ${colors.green('[Recommended]')}`);
     console.log(`  ${colors.cyan('2)')} Vue.js ${colors.gray('(Vue 3 + Vite)')}`);
-    const choice = await prompt(`  Enter choice (1-2)`, '1');
-    frontend = choice === '2' ? 'vue' : 'react';
+    console.log(`  ${colors.cyan('3)')} Svelte ${colors.gray('(Svelte 5 + Vite)')}`);
+    const choice = await prompt(`  Enter choice (1-3)`, '1');
+    frontend = ({ '2': 'vue', '3': 'svelte' })[choice] || 'react';
   }
 
-  // 4. Backend: Bun + Elysia or Node + Express
+  // 4. Backend: Bun + Elysia, Node + Express, or PHP + Laravel
   const bunInstalled = hasCommand('bun');
+  const phpInstalled = hasCommand('php');
+  const composerInstalled = hasCommand('composer');
+  const laravelAvailable = phpInstalled && composerInstalled;
   let backend = options.backend;
   if (!backend) {
     console.log(`\n${colors.bold('?')} ${colors.cyan('Select backend runtime & framework:')}`);
@@ -198,15 +208,25 @@ async function main() {
       console.log(`  ${colors.cyan('1)')} Bun + Elysia ${colors.yellow('(Requires Bun - not found in PATH)')}`);
       console.log(`  ${colors.cyan('2)')} Node.js + Express ${colors.gray('(Universal compatibility on any host)')} ${colors.green('[Recommended]')}`);
     }
+    const laravelTag = laravelAvailable
+      ? colors.gray('(PHP 8.2+ Artisan framework)')
+      : colors.yellow('(Requires PHP 8.2+ & Composer - not found in PATH)');
+    console.log(`  ${colors.cyan('3)')} Laravel ${laravelTag}`);
     const defaultChoice = bunInstalled ? '1' : '2';
-    const choice = await prompt(`  Enter choice (1-2)`, defaultChoice);
-    backend = choice === '2' ? 'node' : 'bun';
+    const choice = await prompt(`  Enter choice (1-3)`, defaultChoice);
+    backend = ({ '2': 'node', '3': 'laravel' })[choice] || 'bun';
   }
 
   if (backend === 'bun' && !bunInstalled) {
     console.log(colors.yellow(`\n⚠️  Warning: Bun was not found in your PATH.`));
     console.log(colors.yellow(`   The Bun + Elysia backend requires Bun to run.`));
     console.log(colors.yellow(`   You can install Bun from https://bun.sh\n`));
+  }
+
+  if (backend === 'laravel' && !laravelAvailable) {
+    console.log(colors.yellow(`\n⚠️  Warning: PHP and/or Composer was not found in your PATH.`));
+    console.log(colors.yellow(`   The Laravel backend requires PHP 8.2+ and Composer.`));
+    console.log(colors.yellow(`   Install them from https://www.php.net and https://getcomposer.org\n`));
   }
 
   // 5. Package Manager selection
@@ -264,8 +284,11 @@ async function main() {
     console.log(colors.yellow(`\n⚠️  Warning: "${pm}" is not detected in your PATH. Please ensure it is installed.`));
   }
 
-  const templateKey = `${frontend === 'vue' ? 'vue-' : ''}${language}-${backend}`;
-  const frontendLabel = frontend === 'vue' ? 'Vue 3' : 'React 19';
+  const isLaravel = backend === 'laravel';
+  const frontendLabel = frontend === 'vue' ? 'Vue 3' : frontend === 'svelte' ? 'Svelte 5' : 'React 19';
+  const backendLabel = backend === 'bun' ? 'Bun + Elysia' : backend === 'laravel' ? 'PHP + Laravel' : 'Node.js + Express';
+  const frontendPrefix = frontend === 'react' ? '' : `${frontend}-`;
+  const templateKey = `${frontendPrefix}${language}-${isLaravel ? 'node' : backend}`;
   const templateDir = path.join(__dirname, 'templates', templateKey);
 
   if (!fs.existsSync(templateDir)) {
@@ -277,7 +300,7 @@ async function main() {
   console.log(`  ${colors.gray('• Destination:')}     ${colors.cyan(targetDir)}`);
   console.log(`  ${colors.gray('• Flavor:')}          ${colors.green(language === 'ts' ? 'TypeScript' : 'JavaScript')}`);
   console.log(`  ${colors.gray('• Frontend:')}        ${colors.cyan(frontendLabel)}`);
-  console.log(`  ${colors.gray('• Backend:')}         ${colors.magenta(backend === 'bun' ? 'Bun + Elysia' : 'Node.js + Express')}`);
+  console.log(`  ${colors.gray('• Backend:')}         ${colors.magenta(backendLabel)}`);
   console.log(`  ${colors.gray('• Package Manager:')} ${colors.yellow(pm)}`);
   console.log(`  ${colors.gray('• Dev Flow:')}        ${colors.blue('Frontend proxies /api -> Backend (port 3000)')}`);
   console.log(`  ${colors.gray('• Prod Flow:')}       ${colors.blue('Backend serves frontend build + handles /api')}\n`);
@@ -286,7 +309,7 @@ async function main() {
   const backendRun = backend === 'bun' ? 'bun run' : `${pm} run`;
   const backendInstall = backend === 'bun' && bunInstalled ? 'bun install' : `${pm} install`;
 
-  copyDir(templateDir, targetDir, {
+  const replacements = {
     '{{PROJECT_NAME}}': path.basename(targetDir),
     '{{LANGUAGE}}': language,
     '{{FRONTEND}}': frontendLabel,
@@ -295,10 +318,21 @@ async function main() {
     '{{RUN}}': scriptRun,
     '{{BACKEND_RUN}}': backendRun,
     '{{BACKEND_INSTALL}}': backendInstall
-  });
+  };
+
+  copyDir(templateDir, targetDir, replacements);
+
+  if (isLaravel) {
+    applyLaravelOverlay(
+      targetDir,
+      path.join(__dirname, 'templates', '_laravel'),
+      replacements,
+      { language, scriptRun }
+    );
+  }
 
   // Package-manager-specific configuration
-  if (pm === 'pnpm') {
+  if (pm === 'pnpm' && !isLaravel) {
     // Generate pnpm-workspace.yaml so root and backend are treated as workspaces
     const pnpmWorkspacePath = path.join(targetDir, 'pnpm-workspace.yaml');
     if (!fs.existsSync(pnpmWorkspacePath)) {
@@ -316,7 +350,7 @@ async function main() {
       fs.writeFileSync(rootLockPath, '# yarn lockfile v1\n', 'utf-8');
     }
     const backendDir = path.join(targetDir, 'backend');
-    if (fs.existsSync(backendDir)) {
+    if (!isLaravel && fs.existsSync(backendDir)) {
       const backendLockPath = path.join(backendDir, 'yarn.lock');
       if (!fs.existsSync(backendLockPath)) {
         fs.writeFileSync(backendLockPath, '# yarn lockfile v1\n', 'utf-8');
@@ -331,6 +365,8 @@ async function main() {
     shouldInstall = installChoice.toLowerCase() !== 'n';
   }
 
+  let backendSetupDone = !isLaravel;
+
   if (shouldInstall) {
     console.log(`\n${colors.bold('Installing dependencies with ' + pm + '...')}`);
     try {
@@ -338,12 +374,25 @@ async function main() {
       execSync(`${pm} install`, { cwd: targetDir, stdio: 'inherit' });
 
       const backendDir = path.join(targetDir, 'backend');
-      const backendModules = path.join(backendDir, 'node_modules');
-      // If backend node_modules is not populated (e.g. if workspaces didn't link backend or backend uses bun)
-      if (fs.existsSync(backendDir) && !fs.existsSync(backendModules)) {
-        const bInstallCmd = (backend === 'bun' && bunInstalled) ? 'bun install' : `${pm} install`;
-        console.log(colors.gray(`$ cd ${targetName}/backend && ${bInstallCmd}`));
-        execSync(bInstallCmd, { cwd: backendDir, stdio: 'inherit' });
+
+      if (isLaravel) {
+        if (hasCommand('composer') && hasCommand('php')) {
+          console.log(colors.gray(`$ cd ${targetName}/backend && composer install`));
+          execSync('composer install --no-interaction', { cwd: backendDir, stdio: 'inherit' });
+          console.log(colors.gray(`$ cd ${targetName}/backend && composer setup`));
+          execSync('composer setup --no-interaction', { cwd: backendDir, stdio: 'inherit' });
+          backendSetupDone = true;
+        } else {
+          console.log(colors.yellow('\nSkipping Laravel backend setup: PHP and/or Composer was not found.'));
+        }
+      } else {
+        const backendModules = path.join(backendDir, 'node_modules');
+        // If backend node_modules is not populated (e.g. if workspaces didn't link backend or backend uses bun)
+        if (fs.existsSync(backendDir) && !fs.existsSync(backendModules)) {
+          const bInstallCmd = (backend === 'bun' && bunInstalled) ? 'bun install' : `${pm} install`;
+          console.log(colors.gray(`$ cd ${targetName}/backend && ${bInstallCmd}`));
+          execSync(bInstallCmd, { cwd: backendDir, stdio: 'inherit' });
+        }
       }
       console.log(colors.green('\nDependencies installed successfully!'));
     } catch (err) {
@@ -362,6 +411,7 @@ ${colors.bold('Inside that directory, you can run:')}
 
   ${colors.cyan(`cd ${targetName}`)}
   ${!shouldInstall ? colors.cyan(`${pm} install`) : ''}
+  ${isLaravel && !backendSetupDone ? colors.cyan('cd backend && composer install && composer setup && cd ..') : ''}
 
   ${colors.bold('1. Development Mode (Runs Frontend + Proxies /api to Backend):')}
      ${colors.cyan(`${displayRun} dev:full`)}

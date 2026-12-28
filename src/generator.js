@@ -31,7 +31,39 @@ export function copyDir(src, dest, replacements = {}) {
   }
 }
 
+export function applyLaravelOverlay(targetDir, overlayDir, replacements, { language, scriptRun }) {
+  const backendDir = path.join(targetDir, 'backend');
+
+  // Replace the JS/TS backend from the base template with the shared Laravel backend.
+  fs.rmSync(backendDir, { recursive: true, force: true });
+  copyDir(overlayDir, targetDir, replacements);
+
+  const pkgPath = path.join(targetDir, 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+
+  delete pkg.workspaces;
+  pkg.scripts['dev:server'] = 'cd backend && php artisan serve --host=0.0.0.0 --port=3000';
+  pkg.scripts.build = pkg.scripts.build.replace(` && ${scriptRun} build:backend`, '');
+  delete pkg.scripts['build:backend'];
+  pkg.scripts.start = 'cd backend && php artisan serve --host=0.0.0.0 --port=3000';
+  pkg.scripts['install:backend'] = 'cd backend && composer install';
+
+  fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf-8');
+
+  // Laravel keeps its front controller in backend/public/index.php, so Vite must
+  // not empty the public directory when building the frontend.
+  const viteConfigPath = path.join(targetDir, language === 'ts' ? 'vite.config.ts' : 'vite.config.js');
+  const viteConfig = fs.readFileSync(viteConfigPath, 'utf-8').replace(
+    /emptyOutDir:\s*true,?/,
+    "emptyOutDir: false, // Keep Laravel's public/index.php"
+  );
+  fs.writeFileSync(viteConfigPath, viteConfig, 'utf-8');
+}
+
 export function getAvailableTemplates() {
   const templatesDir = path.join(__dirname, 'templates');
-  return fs.readdirSync(templatesDir).filter(f => fs.statSync(path.join(templatesDir, f)).isDirectory());
+  return fs.readdirSync(templatesDir).filter(f => {
+    const fullPath = path.join(templatesDir, f);
+    return fs.statSync(fullPath).isDirectory() && !f.startsWith('_');
+  });
 }

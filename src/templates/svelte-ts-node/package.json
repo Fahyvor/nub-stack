@@ -1,0 +1,36 @@
+{
+  "name": "{{PROJECT_NAME}}",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "backend"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "cd backend && {{BACKEND_RUN}} dev",
+    "dev:full": "concurrently \"{{RUN}} dev\" \"{{RUN}} dev:server\"",
+    "build": "svelte-check --tsconfig ./tsconfig.json && vite build && {{RUN}} build:backend",
+    "build:backend": "cd backend && {{BACKEND_RUN}} build",
+    "start": "cd backend && {{BACKEND_RUN}} start",
+    "preview": "vite preview",
+    "install:backend": "cd backend && {{BACKEND_INSTALL}}"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.1.1",
+    "@tailwindcss/vite": "^4.0.0",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/node": "^22.0.0",
+    "concurrently": "^9.1.2",
+    "svelte": "^5.0.0",
+    "svelte-check": "^4.0.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.0",
+    "vite": "^6.2.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

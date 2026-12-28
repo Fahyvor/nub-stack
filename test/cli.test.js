@@ -145,6 +145,189 @@ try {
   }
   console.log('test-vue-js-bun passed!');
 
+  // Test 7: Scaffold TypeScript + React + Laravel (NPM)
+  console.log('Testing template: ts-react-laravel with NPM...');
+  execSync(`node "${nubStackBin}" test-ts-laravel --ts --react --laravel --npm --no-install`, { cwd: tmpDir, stdio: 'inherit' });
+  const laravelDir = path.join(tmpDir, 'test-ts-laravel');
+  const laravelPkg = JSON.parse(fs.readFileSync(path.join(laravelDir, 'package.json'), 'utf-8'));
+  const laravelVite = fs.readFileSync(path.join(laravelDir, 'vite.config.ts'), 'utf-8');
+  const laravelComposer = JSON.parse(fs.readFileSync(path.join(laravelDir, 'backend/composer.json'), 'utf-8'));
+  const laravelBootstrap = fs.readFileSync(path.join(laravelDir, 'backend/bootstrap/app.php'), 'utf-8');
+  const laravelApiRoutes = fs.readFileSync(path.join(laravelDir, 'backend/routes/api.php'), 'utf-8');
+  const laravelWebRoutes = fs.readFileSync(path.join(laravelDir, 'backend/routes/web.php'), 'utf-8');
+  const laravelEnv = fs.readFileSync(path.join(laravelDir, 'backend/.env.example'), 'utf-8');
+  const laravelReadme = fs.readFileSync(path.join(laravelDir, 'README.md'), 'utf-8');
+  const laravelGitignore = fs.readFileSync(path.join(laravelDir, '.gitignore'), 'utf-8');
+
+  if (!laravelComposer.require?.['laravel/framework'] || !laravelComposer.require?.php) {
+    throw new Error('test-ts-laravel composer.json missing laravel/framework or php requirement!');
+  }
+  if (!laravelComposer.scripts?.setup) {
+    throw new Error('test-ts-laravel composer.json missing setup script!');
+  }
+  if (!laravelBootstrap.includes("api: __DIR__.'/../routes/api.php'")) {
+    throw new Error('test-ts-laravel bootstrap/app.php missing API routes registration!');
+  }
+  for (const requiredBackendFile of ['artisan', 'public/index.php', 'routes/api.php', 'routes/web.php']) {
+    if (!fs.existsSync(path.join(laravelDir, 'backend', requiredBackendFile))) {
+      throw new Error(`test-ts-laravel missing backend/${requiredBackendFile}!`);
+    }
+  }
+  if (fs.existsSync(path.join(laravelDir, 'backend/package.json'))) {
+    throw new Error('test-ts-laravel should not contain backend/package.json!');
+  }
+  if (!laravelApiRoutes.includes('/health') || !laravelApiRoutes.includes('PHP + Laravel') || !laravelApiRoutes.includes('Hello from test-ts-laravel API!')) {
+    throw new Error('test-ts-laravel routes/api.php missing health route, server label, or project name!');
+  }
+  if (laravelApiRoutes.includes('{{PROJECT_NAME}}') || laravelReadme.includes('{{PROJECT_NAME}}') || laravelEnv.includes('{{PROJECT_NAME}}')) {
+    throw new Error('test-ts-laravel left an unreplaced project name placeholder!');
+  }
+  if (!laravelWebRoutes.includes("public_path('index.html')") || !laravelWebRoutes.includes("is('api', 'api/*')")) {
+    throw new Error('test-ts-laravel routes/web.php missing SPA fallback or API exclusion!');
+  }
+  if (!laravelEnv.includes('APP_NAME="test-ts-laravel"')) {
+    throw new Error('test-ts-laravel .env.example missing project APP_NAME!');
+  }
+  if (laravelPkg.workspaces) {
+    throw new Error('test-ts-laravel should not declare workspaces for the Laravel backend!');
+  }
+  if (!laravelPkg.scripts['dev:server'].includes('php artisan serve') || !laravelPkg.scripts.start.includes('php artisan serve')) {
+    throw new Error('test-ts-laravel dev:server/start scripts should run php artisan serve!');
+  }
+  if (laravelPkg.scripts['build:backend'] || laravelPkg.scripts.build.includes('build:backend')) {
+    throw new Error('test-ts-laravel build script should not call build:backend!');
+  }
+  if (!laravelPkg.scripts.build.includes('tsc -b') || !laravelPkg.scripts.build.includes('vite build')) {
+    throw new Error('test-ts-laravel build script should typecheck and build the frontend!');
+  }
+  if (!laravelPkg.scripts['install:backend'].includes('composer install')) {
+    throw new Error('test-ts-laravel install:backend script should run composer install!');
+  }
+  if (!laravelVite.includes('outDir: \'./backend/public\'') || !laravelVite.includes('emptyOutDir: false') || !laravelVite.includes('/api')) {
+    throw new Error('test-ts-laravel vite.config.ts missing Laravel-safe outDir/emptyOutDir or proxy!');
+  }
+  if (!laravelReadme.includes('composer setup') || !laravelGitignore.includes('backend/public/assets') || /^backend\/public$/m.test(laravelGitignore)) {
+    throw new Error('test-ts-laravel README/.gitignore missing Laravel setup or public directory rules!');
+  }
+  console.log('test-ts-laravel passed!');
+
+  // Test 8: Scaffold JavaScript + Vue + Laravel with PNPM (--php alias)
+  console.log('Testing template: vue-js-laravel with PNPM...');
+  execSync(`node "${nubStackBin}" test-vue-js-laravel --js --vue --php --pnpm --no-install`, { cwd: tmpDir, stdio: 'inherit' });
+  const vueLaravelDir = path.join(tmpDir, 'test-vue-js-laravel');
+  const vueLaravelPkg = JSON.parse(fs.readFileSync(path.join(vueLaravelDir, 'package.json'), 'utf-8'));
+  const vueLaravelVite = fs.readFileSync(path.join(vueLaravelDir, 'vite.config.js'), 'utf-8');
+  const vueLaravelApp = fs.readFileSync(path.join(vueLaravelDir, 'src/App.vue'), 'utf-8');
+  const vueLaravelApiRoutes = fs.readFileSync(path.join(vueLaravelDir, 'backend/routes/api.php'), 'utf-8');
+
+  if (!vueLaravelPkg.scripts['dev:full'].includes('pnpm run') || !vueLaravelPkg.scripts['dev:server'].includes('php artisan serve')) {
+    throw new Error('test-vue-js-laravel package scripts missing pnpm run or php artisan serve!');
+  }
+  if (vueLaravelPkg.scripts.build !== 'vite build') {
+    throw new Error('test-vue-js-laravel build script should only run vite build!');
+  }
+  if (vueLaravelPkg.workspaces) {
+    throw new Error('test-vue-js-laravel should not declare workspaces!');
+  }
+  if (fs.existsSync(path.join(vueLaravelDir, 'pnpm-workspace.yaml'))) {
+    throw new Error('test-vue-js-laravel should not create pnpm-workspace.yaml for Laravel!');
+  }
+  if (!vueLaravelVite.includes("outDir: './backend/public'") || !vueLaravelVite.includes('emptyOutDir: false') || !vueLaravelVite.includes('vue()')) {
+    throw new Error('test-vue-js-laravel vite.config.js missing Vue plugin or Laravel-safe build settings!');
+  }
+  if (!vueLaravelApp.includes('test-vue-js-laravel') || !vueLaravelApp.includes('/api/health')) {
+    throw new Error('test-vue-js-laravel src/App.vue missing project name or health check!');
+  }
+  if (!vueLaravelApiRoutes.includes('Hello from test-vue-js-laravel API!')) {
+    throw new Error('test-vue-js-laravel routes/api.php missing replaced project name!');
+  }
+  console.log('test-vue-js-laravel passed!');
+
+  // Test 9: Scaffold TypeScript + Svelte + Node (NPM)
+  console.log('Testing template: svelte-ts-node with NPM...');
+  execSync(`node "${nubStackBin}" test-svelte-ts-node --ts --svelte --node --npm --no-install`, { cwd: tmpDir, stdio: 'inherit' });
+  const svelteTsDir = path.join(tmpDir, 'test-svelte-ts-node');
+  const svelteTsPkg = JSON.parse(fs.readFileSync(path.join(svelteTsDir, 'package.json'), 'utf-8'));
+  const svelteTsVite = fs.readFileSync(path.join(svelteTsDir, 'vite.config.ts'), 'utf-8');
+  const svelteTsApp = fs.readFileSync(path.join(svelteTsDir, 'src/App.svelte'), 'utf-8');
+  const svelteTsMain = fs.readFileSync(path.join(svelteTsDir, 'src/main.ts'), 'utf-8');
+  const svelteTsHtml = fs.readFileSync(path.join(svelteTsDir, 'index.html'), 'utf-8');
+  const svelteTsConfig = fs.readFileSync(path.join(svelteTsDir, 'tsconfig.json'), 'utf-8');
+  const svelteConfig = fs.readFileSync(path.join(svelteTsDir, 'svelte.config.js'), 'utf-8');
+
+  if (!svelteTsPkg.devDependencies?.svelte || !svelteTsPkg.devDependencies?.['@sveltejs/vite-plugin-svelte']) {
+    throw new Error('test-svelte-ts-node missing svelte or @sveltejs/vite-plugin-svelte!');
+  }
+  if (!svelteTsPkg.devDependencies?.['svelte-check'] || !svelteTsPkg.devDependencies?.['@tsconfig/svelte']) {
+    throw new Error('test-svelte-ts-node missing svelte-check or @tsconfig/svelte!');
+  }
+  if (svelteTsPkg.dependencies?.react || svelteTsPkg.dependencies?.vue) {
+    throw new Error('test-svelte-ts-node should not depend on react or vue!');
+  }
+  if (!svelteTsPkg.scripts.build.includes('svelte-check --tsconfig ./tsconfig.json') || !svelteTsPkg.scripts.build.includes('vite build')) {
+    throw new Error('test-svelte-ts-node build script should run svelte-check and vite build!');
+  }
+  if (!svelteTsVite.includes('@sveltejs/vite-plugin-svelte') || !svelteTsVite.includes('svelte()') || !svelteTsVite.includes('/api') || !svelteTsVite.includes('./backend/public')) {
+    throw new Error('test-svelte-ts-node vite.config.ts missing Svelte plugin, proxy, or outDir!');
+  }
+  if (!svelteTsApp.includes('<script lang="ts">') || !svelteTsApp.includes('$state') || !svelteTsApp.includes('test-svelte-ts-node') || !svelteTsApp.includes('/api/health')) {
+    throw new Error('test-svelte-ts-node src/App.svelte missing TS script, runes, project name, or health check!');
+  }
+  if (svelteTsApp.includes('{{PROJECT_NAME}}')) {
+    throw new Error('test-svelte-ts-node left an unreplaced project name placeholder!');
+  }
+  if (!svelteTsMain.includes("from 'svelte'") || !svelteTsMain.includes('mount(App')) {
+    throw new Error('test-svelte-ts-node src/main.ts should mount the Svelte app!');
+  }
+  if (!svelteTsHtml.includes('id="app"') || !svelteTsHtml.includes('/src/main.ts')) {
+    throw new Error('test-svelte-ts-node index.html missing mount point or main.ts entry!');
+  }
+  if (!svelteTsConfig.includes('@tsconfig/svelte') || !svelteTsConfig.includes('**/*.svelte')) {
+    throw new Error('test-svelte-ts-node tsconfig.json missing Svelte config or Svelte includes!');
+  }
+  if (!svelteConfig.includes('vitePreprocess')) {
+    throw new Error('test-svelte-ts-node svelte.config.js missing vitePreprocess!');
+  }
+  for (const stale of ['src/App.tsx', 'src/App.vue', 'src/main.tsx']) {
+    if (fs.existsSync(path.join(svelteTsDir, stale))) {
+      throw new Error(`test-svelte-ts-node should not contain React/Vue file ${stale}!`);
+    }
+  }
+  console.log('test-svelte-ts-node passed!');
+
+  // Test 10: Scaffold JavaScript + Svelte + Laravel (PNPM)
+  console.log('Testing template: svelte-js-laravel with PNPM...');
+  execSync(`node "${nubStackBin}" test-svelte-js-laravel --js --svelte --php --pnpm --no-install`, { cwd: tmpDir, stdio: 'inherit' });
+  const svelteLaravelDir = path.join(tmpDir, 'test-svelte-js-laravel');
+  const svelteLaravelPkg = JSON.parse(fs.readFileSync(path.join(svelteLaravelDir, 'package.json'), 'utf-8'));
+  const svelteLaravelVite = fs.readFileSync(path.join(svelteLaravelDir, 'vite.config.js'), 'utf-8');
+  const svelteLaravelApp = fs.readFileSync(path.join(svelteLaravelDir, 'src/App.svelte'), 'utf-8');
+  const svelteLaravelMain = fs.readFileSync(path.join(svelteLaravelDir, 'src/main.js'), 'utf-8');
+  const svelteLaravelApi = fs.readFileSync(path.join(svelteLaravelDir, 'backend/routes/api.php'), 'utf-8');
+
+  if (!svelteLaravelPkg.devDependencies?.svelte || !svelteLaravelPkg.devDependencies?.['@sveltejs/vite-plugin-svelte']) {
+    throw new Error('test-svelte-js-laravel missing svelte dependencies!');
+  }
+  if (svelteLaravelPkg.scripts.build !== 'vite build' || svelteLaravelPkg.scripts['build:backend']) {
+    throw new Error('test-svelte-js-laravel build script should only run vite build!');
+  }
+  if (!svelteLaravelPkg.scripts['dev:server'].includes('php artisan serve') || !svelteLaravelPkg.scripts['dev:full'].includes('pnpm run')) {
+    throw new Error('test-svelte-js-laravel dev scripts missing php artisan serve or pnpm run!');
+  }
+  if (svelteLaravelPkg.workspaces || fs.existsSync(path.join(svelteLaravelDir, 'pnpm-workspace.yaml'))) {
+    throw new Error('test-svelte-js-laravel should not contain JS workspace config!');
+  }
+  if (!svelteLaravelVite.includes('outDir: \'./backend/public\'') || !svelteLaravelVite.includes('emptyOutDir: false') || !svelteLaravelVite.includes('svelte()')) {
+    throw new Error('test-svelte-js-laravel vite.config.js missing Svelte plugin or Laravel-safe build settings!');
+  }
+  if (svelteLaravelApp.includes('<script lang="ts">') || !svelteLaravelApp.includes('$state') || !svelteLaravelApp.includes('test-svelte-js-laravel')) {
+    throw new Error('test-svelte-js-laravel src/App.svelte missing JS script, runes, or project name!');
+  }
+  if (!svelteLaravelMain.includes('mount(App') || !svelteLaravelApi.includes('Hello from test-svelte-js-laravel API!')) {
+    throw new Error('test-svelte-js-laravel main.js or Laravel API route missing expected content!');
+  }
+  console.log('test-svelte-js-laravel passed!');
+
   console.log('\nAll tests passed successfully!');
 } finally {
   if (fs.existsSync(tmpDir)) {
