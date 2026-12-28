@@ -2,6 +2,7 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { detectDevice, getRequiredTools } from '../src/system.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const nubStackBin = path.resolve(__dirname, '../bin/cli.js');
@@ -15,6 +16,30 @@ fs.mkdirSync(tmpDir, { recursive: true });
 console.log('Testing nub-stack scaffolding CLI...');
 
 try {
+  const device = detectDevice();
+  if (!device.platform || !device.arch || !device.label) {
+    throw new Error('detectDevice() should return platform, arch, and label!');
+  }
+  if (!getRequiredTools('django').includes('python') || !getRequiredTools('gin').includes('go') || !getRequiredTools('laravel').includes('composer')) {
+    throw new Error('getRequiredTools() missing expected backend requirements!');
+  }
+
+  // Test default stack when no frontend/language/backend flags are provided
+  console.log('Testing default stack (React TS + Express TS)...');
+  execSync(`node "${nubStackBin}" test-default --npm --no-install`, {
+    cwd: tmpDir,
+    stdio: ['ignore', 'inherit', 'inherit']
+  });
+  const defaultDir = path.join(tmpDir, 'test-default');
+  if (!fs.existsSync(path.join(defaultDir, 'src/App.tsx')) || !fs.existsSync(path.join(defaultDir, 'backend/src/index.ts'))) {
+    throw new Error('test-default should generate React TypeScript + Express TypeScript files!');
+  }
+  const defaultPkg = JSON.parse(fs.readFileSync(path.join(defaultDir, 'package.json'), 'utf-8'));
+  if (!defaultPkg.scripts['dev:server'].includes('backend') || !fs.existsSync(path.join(defaultDir, 'vite.config.ts'))) {
+    throw new Error('test-default should use Node.js + Express TypeScript backend!');
+  }
+  console.log('test-default passed!');
+
   // Test 1: Scaffold TypeScript + Bun (Bun PM)
   console.log('Testing template: ts-bun with Bun PM...');
   execSync(`node "${nubStackBin}" test-ts-bun --ts --react --bun --pm bun --no-install`, { cwd: tmpDir, stdio: 'inherit' });
@@ -502,6 +527,107 @@ try {
     throw new Error('test-gin-ts README.md missing Go/Gin details or project name!');
   }
   console.log('test-gin-ts passed!');
+
+  // Test 14: Scaffold TypeScript + React + NestJS (NPM)
+  console.log('Testing template: react-ts-nestjs with NPM...');
+  execSync(`node "${nubStackBin}" test-nest-ts --ts --react --nestjs --npm --no-install`, { cwd: tmpDir, stdio: 'inherit' });
+  const nestTsDir = path.join(tmpDir, 'test-nest-ts');
+  const nestTsPkg = JSON.parse(fs.readFileSync(path.join(nestTsDir, 'package.json'), 'utf-8'));
+  const nestTsBackendPkg = JSON.parse(fs.readFileSync(path.join(nestTsDir, 'backend/package.json'), 'utf-8'));
+  const nestTsMain = fs.readFileSync(path.join(nestTsDir, 'backend/src/main.ts'), 'utf-8');
+  const nestTsController = fs.readFileSync(path.join(nestTsDir, 'backend/src/app.controller.ts'), 'utf-8');
+  const nestTsReadme = fs.readFileSync(path.join(nestTsDir, 'README.md'), 'utf-8');
+
+  if (nestTsPkg.workspaces || fs.existsSync(path.join(nestTsDir, 'pnpm-workspace.yaml'))) {
+    throw new Error('test-nest-ts should not contain JS workspace config!');
+  }
+  if (nestTsPkg.scripts.build !== 'tsc -b && vite build && npm run build:backend') {
+    throw new Error('test-nest-ts build script should keep build:backend!');
+  }
+  if (nestTsPkg.scripts['build:backend'] !== 'cd backend && npm run build') {
+    throw new Error('test-nest-ts build:backend script missing NestJS build!');
+  }
+  if (nestTsPkg.scripts['dev:server'] !== 'cd backend && npm run dev' || nestTsPkg.scripts.start !== 'cd backend && npm run start') {
+    throw new Error('test-nest-ts dev:server or start script incorrect!');
+  }
+  if (nestTsPkg.scripts['install:backend'] !== 'cd backend && npm install') {
+    throw new Error('test-nest-ts install:backend script incorrect!');
+  }
+  if (!fs.existsSync(path.join(nestTsDir, 'backend/src/main.ts')) ||
+      !fs.existsSync(path.join(nestTsDir, 'backend/src/app.module.ts')) ||
+      !fs.existsSync(path.join(nestTsDir, 'backend/tsconfig.json'))) {
+    throw new Error('test-nest-ts missing NestJS TypeScript backend files!');
+  }
+  if (fs.existsSync(path.join(nestTsDir, 'backend/src/main.js')) ||
+      fs.existsSync(path.join(nestTsDir, 'backend/babel.config.json')) ||
+      fs.existsSync(path.join(nestTsDir, 'backend/ts')) ||
+      fs.existsSync(path.join(nestTsDir, 'backend/js'))) {
+    throw new Error('test-nest-ts should not contain JavaScript variant or temporary variant dirs!');
+  }
+  if (!nestTsBackendPkg.dependencies?.['@nestjs/core'] ||
+      !nestTsBackendPkg.dependencies?.['@nestjs/common'] ||
+      !nestTsBackendPkg.dependencies?.['@nestjs/platform-express']) {
+    throw new Error('test-nest-ts backend/package.json missing NestJS dependencies!');
+  }
+  if (nestTsBackendPkg.scripts.build !== 'tsc -p tsconfig.json' || nestTsBackendPkg.scripts.start !== 'node dist/main.js') {
+    throw new Error('test-nest-ts backend scripts missing NestJS tsc build or node start!');
+  }
+  for (const required of ['NestFactory', 'useStaticAssets', 'express.use', 'Asset not found', 'index.html', 'PORT', 'PUBLIC_DIR']) {
+    if (!nestTsMain.includes(required)) {
+      throw new Error(`test-nest-ts backend/src/main.ts missing "${required}"!`);
+    }
+  }
+  if (!nestTsController.includes("@Controller('api')") || !nestTsController.includes("@Get('health')") ||
+      !nestTsController.includes("@Get('hello')") || !nestTsController.includes('Hello from test-nest-ts API!') ||
+      nestTsController.includes('{{')) {
+    throw new Error('test-nest-ts app.controller.ts missing API routes or placeholder replacement!');
+  }
+  if (nestTsMain.includes('{{') || !nestTsReadme.includes('NestJS') || !nestTsReadme.includes('test-nest-ts')) {
+    throw new Error('test-nest-ts README or main.ts missing NestJS details or has unreplaced placeholders!');
+  }
+  console.log('test-nest-ts passed!');
+
+  // Test 15: Scaffold JavaScript + Vue + NestJS (PNPM)
+  console.log('Testing template: vue-js-nestjs with PNPM...');
+  execSync(`node "${nubStackBin}" test-nest-js --js --vue --nest --pnpm --no-install`, { cwd: tmpDir, stdio: 'inherit' });
+  const nestJsDir = path.join(tmpDir, 'test-nest-js');
+  const nestJsPkg = JSON.parse(fs.readFileSync(path.join(nestJsDir, 'package.json'), 'utf-8'));
+  const nestJsBackendPkg = JSON.parse(fs.readFileSync(path.join(nestJsDir, 'backend/package.json'), 'utf-8'));
+  const nestJsBabel = JSON.parse(fs.readFileSync(path.join(nestJsDir, 'backend/babel.config.json'), 'utf-8'));
+  const nestJsMain = fs.readFileSync(path.join(nestJsDir, 'backend/src/main.js'), 'utf-8');
+  const nestJsController = fs.readFileSync(path.join(nestJsDir, 'backend/src/app.controller.js'), 'utf-8');
+
+  if (nestJsPkg.workspaces || fs.existsSync(path.join(nestJsDir, 'pnpm-workspace.yaml'))) {
+    throw new Error('test-nest-js should not contain JS workspace config!');
+  }
+  if (nestJsPkg.scripts.build !== 'vite build && pnpm run build:backend' ||
+      nestJsPkg.scripts['dev:server'] !== 'cd backend && pnpm run dev' ||
+      nestJsPkg.scripts.start !== 'cd backend && pnpm run start') {
+    throw new Error('test-nest-js root scripts incorrect for PNPM!');
+  }
+  if (!fs.existsSync(path.join(nestJsDir, 'backend/src/main.js')) ||
+      !fs.existsSync(path.join(nestJsDir, 'backend/src/app.module.js')) ||
+      fs.existsSync(path.join(nestJsDir, 'backend/src/main.ts')) ||
+      fs.existsSync(path.join(nestJsDir, 'backend/tsconfig.json'))) {
+    throw new Error('test-nest-js should only contain JavaScript NestJS backend files!');
+  }
+  if (nestJsBackendPkg.type !== 'commonjs' || nestJsBackendPkg.scripts.build !== 'babel src --out-dir dist' ||
+      nestJsBackendPkg.scripts.start !== 'node dist/main.js' || !nestJsBackendPkg.scripts.dev.includes('@babel/register')) {
+    throw new Error('test-nest-js backend package scripts missing Babel build or Node start!');
+  }
+  if (!nestJsBackendPkg.devDependencies?.['@babel/core'] ||
+      !nestJsBackendPkg.devDependencies?.['@babel/plugin-proposal-decorators']) {
+    throw new Error('test-nest-js backend devDependencies missing Babel decorator support!');
+  }
+  const babelPlugins = JSON.stringify(nestJsBabel.plugins || []);
+  if (!babelPlugins.includes('plugin-proposal-decorators') || !babelPlugins.includes('version":"legacy')) {
+    throw new Error('test-nest-js babel.config.json missing legacy decorators plugin!');
+  }
+  if (!nestJsMain.includes('NestFactory') || !nestJsMain.includes('useStaticAssets') ||
+      nestJsMain.includes('{{') || !nestJsController.includes('Hello from test-nest-js API!')) {
+    throw new Error('test-nest-js NestJS JavaScript files invalid!');
+  }
+  console.log('test-nest-js passed!');
 
   console.log('\nAll tests passed successfully!');
 } finally {

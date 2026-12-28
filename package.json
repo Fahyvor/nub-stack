@@ -1,7 +1,7 @@
 {
   "name": "nub-stack",
   "version": "1.0.2",
-  "description": "Ultra-fast scaffolding tool for dual-mode full-stack apps with React, Vue or Svelte and Bun, Node, Laravel, Django, FastAPI or Gin backends (frontend proxies /api in dev, backend serves frontend in prod).",
+  "description": "Ultra-fast scaffolding tool for dual-mode full-stack apps with React, Vue or Svelte and Bun, Node, NestJS, Laravel, Django, FastAPI or Gin backends (frontend proxies /api in dev, backend serves frontend in prod).",
   "bin": {
     "nub-stack": "./bin/cli.js",
     "create-nub-stack": "./bin/cli.js"
@@ -26,6 +26,7 @@
     "sveltejs",
     "express",
     "elysia",
+    "nestjs",
     "laravel",
     "php",
     "django",

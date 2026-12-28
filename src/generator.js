@@ -38,12 +38,26 @@ export function applyBackendOverlay(targetDir, overlayDir, replacements, { langu
   fs.rmSync(backendDir, { recursive: true, force: true });
   copyDir(overlayDir, targetDir, replacements);
 
+  if (backend === 'nestjs') {
+    // NestJS overlays ship both TS and JS variants; keep only the chosen language.
+    const variantDir = path.join(backendDir, language === 'ts' ? 'ts' : 'js');
+    const unusedDir = path.join(backendDir, language === 'ts' ? 'js' : 'ts');
+    fs.rmSync(unusedDir, { recursive: true, force: true });
+    for (const entry of fs.readdirSync(variantDir)) {
+      fs.renameSync(path.join(variantDir, entry), path.join(backendDir, entry));
+    }
+    fs.rmSync(variantDir, { recursive: true, force: true });
+  }
+
   const pkgPath = path.join(targetDir, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
 
   delete pkg.workspaces;
 
-  if (backend === 'gin') {
+  if (backend === 'nestjs') {
+    // Keep the frontend + NestJS build chain from the base template.
+    // The base scripts already target backend dev/build/start/install.
+  } else if (backend === 'gin') {
     // Keep the frontend + Go backend build chain from the base template.
     pkg.scripts['dev:server'] = 'cd backend && go run .';
     pkg.scripts['build:backend'] = 'cd backend && go build -o bin/server .';

@@ -4,7 +4,7 @@
 
 **The dual-mode full-stack scaffolder**
 
-React · Vue · Svelte · TypeScript · JavaScript · Bun · Node.js · Laravel · Django · FastAPI · Go
+React · Vue · Svelte · TypeScript · JavaScript · Bun · Node.js · NestJS · Laravel · Django · FastAPI · Go
 
 [![npm version](https://img.shields.io/npm/v/nub-stack?style=flat-square&color=4f46e5)](https://www.npmjs.com/package/nub-stack)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D18-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
@@ -25,7 +25,7 @@ Zero-CORS development with Vite proxying `/api`, and a single production server 
 |---|---|
 | **Zero-CORS development** | Vite proxies `/api` requests directly to your backend on port `3000`. |
 | **One-server production** | `build` writes the frontend into `backend/public`; `start` serves the UI, static assets, and API together. |
-| **Framework freedom** | Pick React, Vue, or Svelte on the frontend and Bun, Node.js, Laravel, Django, FastAPI, or Gin on the backend. |
+| **Framework freedom** | Pick React, Vue, or Svelte on the frontend and Bun, Node.js, NestJS, Laravel, Django, FastAPI, or Gin on the backend. |
 | **Native backend stacks** | Laravel stays PHP, Django/FastAPI stay Python, and Gin stays Go — no wrapper layers. |
 | **Tailwind CSS v4** | Preconfigured in every frontend template via `@tailwindcss/vite` and `@import "tailwindcss";`. |
 | **Package-manager native** | First-class workspaces and lockfile handling for npm, pnpm, Yarn, and Bun. |
@@ -50,7 +50,7 @@ Or launch the interactive wizard and choose each option as you go:
 npx nub-stack my-app
 ```
 
-The CLI prompts for **language**, **frontend framework**, **backend**, and **package manager**. Pass flags to skip the prompts entirely — see [Command Line Reference](#command-line-reference).
+The first screen asks you to choose your **frontend framework** (React, Vue, or Svelte) with **keyboard-selectable menus** (`↑`/`↓` to move, `Enter` to choose). It then asks for the project name and the optional choices — language (TypeScript or JavaScript), backend framework (Node/Express, NestJS, Bun/Elysia, Laravel/PHP, Django, FastAPI, or Gin/Go), package manager, and install confirmation. Language is optional and defaults to TypeScript. If an optional selection is skipped or the CLI runs non-interactively, the default stack is **React + TypeScript on the frontend** and **Node.js + Express + TypeScript on the backend**. The detected device (OS + CPU architecture) is shown before scaffolding, and if a selected backend needs a missing runtime or framework, nub-stack installs it automatically during dependency setup using the right tool for your platform (Homebrew, apt/dnf/yum/pacman/apk, winget/choco/scoop, or official installers). Pass flags to skip the prompts entirely — see [Command Line Reference](#command-line-reference).
 
 ---
 
@@ -124,9 +124,9 @@ Backend :3000
 
 ### Language
 
-- **TypeScript** — end-to-end typing for the Vite frontend and Bun/Node backends.
-- **JavaScript** — modern ES modules for the Vite frontend and Bun/Node backends.
-- **Native backends** — Laravel is always PHP, Django and FastAPI are always Python, and Gin is always Go. The language choice controls the frontend (and Bun/Node backend).
+- **TypeScript** — end-to-end typing for the Vite frontend and Bun/Node/NestJS backends.
+- **JavaScript** — modern ES modules for the Vite frontend and Bun/Node/NestJS backends.
+- **Native backends** — Laravel is always PHP, Django and FastAPI are always Python, and Gin is always Go. The language choice controls the frontend (and Bun/Node/NestJS backend).
 
 ### Backend
 
@@ -134,6 +134,7 @@ Backend :3000
 |---|---|---|---|---|
 | **Bun + Elysia** | `--bun`, `--elysia` | `backend/src/index.ts` / `.js` | Bun server | Bun |
 | **Node.js + Express** | `--node`, `--express` | `backend/src/index.ts` / `.js` | Node.js server | Node.js 18+ |
+| **NestJS** | `--nestjs`, `--nest` | `backend/src/app.controller.ts` / `.js` | Node.js server | Node.js 20+ |
 | **PHP + Laravel** | `--laravel`, `--php` | `backend/routes/api.php` | `php artisan serve` | PHP 8.2+, Composer |
 | **Python + Django** | `--django` | `backend/api/urls.py` | Gunicorn | Python 3.10+ |
 | **Python + FastAPI** | `--fastapi` | `backend/app/main.py` | Uvicorn | Python 3.10+ |
@@ -150,7 +151,7 @@ Every backend starts with `/api/health` and `/api/hello` endpoints, static asset
 | **yarn** | `--yarn` | Yarn Berry & Classic support via `.yarnrc.yml` (`nodeLinker: node-modules`) |
 | **bun** | `--pm bun` | Bun workspace and lockfile support |
 
-> The selected JavaScript package manager manages the Vite frontend. Native backends keep their own tooling: Composer for Laravel, a local `backend/.venv` + `requirements.txt` for Django/FastAPI, and Go modules (`go.mod` + `go.sum`) for Gin.
+> The selected JavaScript package manager manages the Vite frontend. Native backends keep their own tooling: Composer for Laravel, a local `backend/.venv` + `requirements.txt` for Django/FastAPI, Go modules (`go.mod` + `go.sum`) for Gin, and a standalone NestJS package in `backend/` for NestJS.
 
 ---
 
@@ -169,11 +170,12 @@ npx nub-stack [project-name] [options]
 | `--svelte, --sveltejs` | Use Svelte 5 frontend |
 | `--bun, --elysia` | Use Bun + Elysia backend |
 | `--node, --express` | Use Node.js + Express backend |
+| `--nestjs, --nest` | Use NestJS backend |
 | `--laravel, --php` | Use PHP + Laravel backend |
 | `--django` | Use Python + Django backend |
 | `--fastapi` | Use Python + FastAPI backend |
 | `--gin, --go` | Use Go + Gin backend |
-| `--install` | Install dependencies automatically |
+| `--install` | Install dependencies and any missing backend runtimes automatically |
 | `--no-install` | Skip dependency installation |
 | `--pm <npm\|pnpm\|bun\|yarn>` | Explicit package manager |
 | `--npm` | Shorthand for `--pm npm` |
@@ -187,8 +189,11 @@ npx nub-stack [project-name] [options]
 # TypeScript + React + Bun/Elysia with Bun toolchain
 npx nub-stack my-app --ts --react --bun --pm bun --install
 
-# TypeScript + Vue 3 + Node/Express with pnpm
-npx nub-stack my-app --ts --vue --node --pnpm
+# TypeScript + Vue 3 + NestJS with npm
+npx nub-stack my-app --ts --vue --nestjs --npm
+
+# TypeScript + React + Node/Express with pnpm
+npx nub-stack my-app --ts --react --node --pnpm
 
 # JavaScript + Svelte 5 + Laravel with npm (also runs composer setup)
 npx nub-stack my-app --js --svelte --laravel --npm --install
@@ -225,7 +230,7 @@ my-app/
 └── README.md
 ```
 
-Laravel, Django, FastAPI, and Gin replace `backend/` with a native implementation.
+NestJS, Laravel, Django, FastAPI, and Gin replace `backend/` with a dedicated backend implementation.
 
 ### Scripts
 
@@ -235,10 +240,36 @@ Laravel, Django, FastAPI, and Gin replace `backend/` with a native implementatio
 | `dev:server` | Start the backend alone on port `3000` |
 | `dev:full` | Run Vite and the backend together |
 | `build` | Build the frontend into `backend/public` (+ backend build where applicable) |
-| `build:backend` | Build the Bun/Node/Go backend (not present for Laravel/Python) |
+| `build:backend` | Build the Bun/Node/NestJS/Go backend (not present for Laravel/Python) |
 | `start` | Run the production backend serving UI + API on port `3000` |
 | `preview` | Preview the frontend build with Vite |
 | `install:backend` | Install backend dependencies using the backend's native tooling |
+
+<details>
+<summary><strong>NestJS backend layout (<code>--nestjs</code>, <code>--nest</code>)</strong></summary>
+
+```text
+backend/
+├── src/
+│   ├── main.ts / main.js        # Nest bootstrap, static assets, SPA fallback
+│   ├── app.module.ts / .js      # Root Nest module
+│   └── app.controller.ts / .js  # API routes (/api/health, /api/hello)
+├── dist/                        # Compiled backend (generated by build, gitignored)
+├── public/                      # Built frontend (generated, gitignored)
+├── tsconfig.json                # TypeScript variant
+├── babel.config.json            # JavaScript variant
+├── package.json                 # NestJS 12 dependencies and scripts
+└── .gitignore
+```
+
+- Requires **Node.js 20+**.
+- `npm run install:backend` (or `--install`) installs the NestJS backend dependencies in `backend/` with the selected package manager.
+- `npm run dev:full` runs Vite and the NestJS dev server together (`ts-node` for TypeScript, Babel register for JavaScript).
+- `npm run build` builds the frontend into `backend/public` and compiles NestJS into `backend/dist`.
+- `npm start` runs `node dist/main.js` on port `3000`.
+- Optional env vars: `PORT` (default `3000`) and `PUBLIC_DIR` (default `public`).
+
+</details>
 
 <details>
 <summary><strong>Laravel backend layout (<code>--laravel</code>, <code>--php</code>)</strong></summary>
@@ -323,10 +354,13 @@ backend/
 - **Node.js 18+** for the CLI and frontend tooling
 - **Backend runtime** only when using that backend:
   - Bun for Bun + Elysia
+  - Node.js 20+ for NestJS
   - PHP 8.2+ and Composer for Laravel
   - Python 3.10+ for Django/FastAPI
   - Go 1.23+ for Gin
 - One of **npm**, **pnpm**, **Yarn**, or **Bun** for frontend packages
+
+> **Automatic setup:** When you pass `--install` or accept the install prompt, nub-stack detects your OS, CPU architecture, and available package managers/installers, then installs any missing backend runtime or framework (Bun, PHP + Composer, Python, or Go) before installing project dependencies. If automatic installation isn't possible on your device, the CLI prints the exact download link and manual steps.
 
 ---
 

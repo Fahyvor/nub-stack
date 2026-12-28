@@ -1,10 +1,20 @@
-import readline from 'node:readline';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { colors } from './colors.js';
 import { copyDir, applyBackendOverlay } from './generator.js';
+import { prompt, selectOption } from './prompt.js';
+import {
+  hasCommand,
+  refreshPath,
+  detectDevice,
+  getRequiredTools,
+  getToolLabel,
+  getToolUrl,
+  isToolInstalled,
+  ensureBackendTools
+} from './system.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,7 +35,7 @@ function parseArgs() {
     projectName: '',
     language: '', // 'ts' or 'js'
     frontend: '', // 'react', 'vue' or 'svelte'
-    backend: '',  // 'bun', 'node', 'laravel', 'django', 'fastapi' or 'gin'
+    backend: '',  // 'bun', 'node', 'nestjs', 'laravel', 'django', 'fastapi' or 'gin'
     install: null,
     pm: '',
     help: false
@@ -49,6 +59,8 @@ function parseArgs() {
       options.backend = 'bun';
     } else if (arg === '--node' || arg === '--express') {
       options.backend = 'node';
+    } else if (arg === '--nestjs' || arg === '--nest') {
+      options.backend = 'nestjs';
     } else if (arg === '--laravel' || arg === '--php') {
       options.backend = 'laravel';
     } else if (arg === '--django') {
@@ -79,32 +91,6 @@ function parseArgs() {
   return options;
 }
 
-function prompt(question, defaultVal = '') {
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout
-  });
-
-  return new Promise(resolve => {
-    const promptText = defaultVal
-      ? `${question} ${colors.gray(`(${defaultVal})`)}: `
-      : `${question}: `;
-    rl.question(promptText, answer => {
-      rl.close();
-      resolve(answer.trim() || defaultVal);
-    });
-  });
-}
-
-function hasCommand(cmd, versionFlag = '--version') {
-  try {
-    execSync(`${cmd} ${versionFlag}`, { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function detectInvokedPackageManager() {
   const userAgent = process.env.npm_config_user_agent || '';
   if (userAgent.startsWith('yarn')) return 'yarn';
@@ -133,11 +119,12 @@ ${colors.bold('OPTIONS:')}
   ${colors.green('--svelte, --sveltejs')}  Use Svelte 5 frontend
   ${colors.green('--bun, --elysia')}       Use Bun + Elysia backend (match-nexx style)
   ${colors.green('--node, --express')}     Use Node.js + Express backend (universal)
+  ${colors.green('--nestjs, --nest')}      Use NestJS backend
   ${colors.green('--laravel, --php')}      Use PHP + Laravel backend
   ${colors.green('--django')}              Use Python + Django backend
   ${colors.green('--fastapi')}             Use Python + FastAPI backend
   ${colors.green('--gin, --go')}           Use Go + Gin backend
-  ${colors.green('--install')}             Automatically install dependencies
+  ${colors.green('--install')}             Install dependencies and any missing backend runtimes
   ${colors.green('--no-install')}          Skip dependency installation
   ${colors.green('--pm <npm|pnpm|bun|yarn>')} Package manager to use
   ${colors.green('--yarn')}                Use yarn as package manager
@@ -160,8 +147,23 @@ async function main() {
   }
 
   console.log(BANNER);
+  refreshPath();
 
-  // 1. Project name
+  // 1. Frontend framework: React, Vue, or Svelte (required, asked first)
+  let frontend = options.frontend;
+  if (!frontend) {
+    frontend = await selectOption({
+      message: 'Select frontend framework',
+      options: [
+        { value: 'react', label: 'React' },
+        { value: 'vue', label: 'Vue' },
+        { value: 'svelte', label: 'Svelte' }
+      ],
+      defaultValue: 'react'
+    });
+  }
+
+  // 2. Project name
   let targetName = options.projectName;
   if (!targetName) {
     targetName = await prompt(`${colors.bold('?')} ${colors.cyan('Project name')}`, 'my-nub-stack-app');
@@ -173,94 +175,75 @@ async function main() {
     const existing = fs.readdirSync(targetDir);
     if (existing.length > 0) {
       console.log(colors.yellow(`\nTarget directory "${targetName}" is not empty!`));
-      const proceed = await prompt(`${colors.bold('?')} Proceed and overwrite existing files? (y/N)`, 'n');
-      if (proceed.toLowerCase() !== 'y') {
+      const proceed = await selectOption({
+        message: `Overwrite existing files in "${targetName}"?`,
+        options: [
+          { value: 'n', label: 'No' },
+          { value: 'y', label: 'Yes' }
+        ],
+        defaultValue: 'n'
+      });
+      if (proceed !== 'y') {
         console.log(colors.red('Aborted.'));
         process.exit(1);
       }
     }
   }
 
-  // 2. Language: TypeScript or JavaScript
+  // 3. Language: TypeScript or JavaScript (optional, defaults to TypeScript)
   let language = options.language;
   if (!language) {
-    console.log(`\n${colors.bold('?')} ${colors.cyan('Select language (frontend & JS backends):')}`);
-    console.log(`  ${colors.cyan('1)')} TypeScript ${colors.gray('(Vite TS; Bun/Node use TS; Laravel/Python/Go stay native)')} ${colors.green('[Recommended]')}`);
-    console.log(`  ${colors.cyan('2)')} JavaScript ${colors.gray('(Vite JS; Bun/Node use JS; Laravel/Python/Go stay native)')}`);
-    const choice = await prompt(`  Enter choice (1-2)`, '1');
-    language = choice === '2' ? 'js' : 'ts';
+    language = await selectOption({
+      message: 'Select language',
+      options: [
+        { value: 'ts', label: 'TypeScript' },
+        { value: 'js', label: 'JavaScript' }
+      ],
+      defaultValue: 'ts'
+    });
   }
 
-  // 3. Frontend: React, Vue, or Svelte
-  let frontend = options.frontend;
-  if (!frontend) {
-    console.log(`\n${colors.bold('?')} ${colors.cyan('Select frontend framework:')}`);
-    console.log(`  ${colors.cyan('1)')} React ${colors.gray('(React 19 + Vite)')} ${colors.green('[Recommended]')}`);
-    console.log(`  ${colors.cyan('2)')} Vue.js ${colors.gray('(Vue 3 + Vite)')}`);
-    console.log(`  ${colors.cyan('3)')} Svelte ${colors.gray('(Svelte 5 + Vite)')}`);
-    const choice = await prompt(`  Enter choice (1-3)`, '1');
-    frontend = ({ '2': 'vue', '3': 'svelte' })[choice] || 'react';
-  }
-
-  // 4. Backend: Bun + Elysia, Node + Express, PHP + Laravel, Python + Django/FastAPI, Go + Gin
-  const bunInstalled = hasCommand('bun');
-  const phpInstalled = hasCommand('php');
-  const composerInstalled = hasCommand('composer');
-  const laravelAvailable = phpInstalled && composerInstalled;
-  const pythonInstalled = hasCommand('python3') || hasCommand('python');
-  const goInstalled = hasCommand('go', 'version');
+  // 4. Backend: Node + Express (default), NestJS, Bun + Elysia, Laravel, Django, FastAPI, Gin
+  const device = detectDevice();
+  const bunInstalled = isToolInstalled('bun');
   let backend = options.backend;
   if (!backend) {
-    console.log(`\n${colors.bold('?')} ${colors.cyan('Select backend runtime & framework:')}`);
-    if (bunInstalled) {
-      console.log(`  ${colors.cyan('1)')} Bun + Elysia ${colors.gray('(Ultra-fast, match-nexx architecture)')} ${colors.green('[Recommended]')}`);
-      console.log(`  ${colors.cyan('2)')} Node.js + Express ${colors.gray('(Universal compatibility on any host)')}`);
-    } else {
-      console.log(`  ${colors.cyan('1)')} Bun + Elysia ${colors.yellow('(Requires Bun - not found in PATH)')}`);
-      console.log(`  ${colors.cyan('2)')} Node.js + Express ${colors.gray('(Universal compatibility on any host)')} ${colors.green('[Recommended]')}`);
-    }
-    const laravelTag = laravelAvailable
-      ? colors.gray('(PHP 8.2+ Artisan framework)')
-      : colors.yellow('(Requires PHP 8.2+ & Composer - not found in PATH)');
-    const pythonTag = pythonInstalled
-      ? colors.gray('(Python 3.10+ framework)')
-      : colors.yellow('(Requires Python 3.10+ - not found in PATH)');
-    const goTag = goInstalled
-      ? colors.gray('(Go 1.23+ framework)')
-      : colors.yellow('(Requires Go 1.23+ - not found in PATH)');
-    console.log(`  ${colors.cyan('3)')} Laravel ${laravelTag}`);
-    console.log(`  ${colors.cyan('4)')} Django ${pythonTag}`);
-    console.log(`  ${colors.cyan('5)')} FastAPI ${pythonTag}`);
-    console.log(`  ${colors.cyan('6)')} Go + Gin ${goTag}`);
-    const defaultChoice = bunInstalled ? '1' : '2';
-    const choice = await prompt(`  Enter choice (1-6)`, defaultChoice);
-    backend = ({ '2': 'node', '3': 'laravel', '4': 'django', '5': 'fastapi', '6': 'gin' })[choice] || 'bun';
-  }
-
-  if (backend === 'bun' && !bunInstalled) {
-    console.log(colors.yellow(`\n⚠️  Warning: Bun was not found in your PATH.`));
-    console.log(colors.yellow(`   The Bun + Elysia backend requires Bun to run.`));
-    console.log(colors.yellow(`   You can install Bun from https://bun.sh\n`));
-  }
-
-  if (backend === 'laravel' && !laravelAvailable) {
-    console.log(colors.yellow(`\n⚠️  Warning: PHP and/or Composer was not found in your PATH.`));
-    console.log(colors.yellow(`   The Laravel backend requires PHP 8.2+ and Composer.`));
-    console.log(colors.yellow(`   Install them from https://www.php.net and https://getcomposer.org\n`));
+    backend = await selectOption({
+      message: 'Select backend framework',
+      options: [
+        { value: 'node', label: 'Node.js + Express' },
+        { value: 'nestjs', label: 'NestJS' },
+        { value: 'bun', label: 'Bun + Elysia' },
+        { value: 'laravel', label: 'Laravel 12' },
+        { value: 'django', label: 'Django' },
+        { value: 'fastapi', label: 'FastAPI' },
+        { value: 'gin', label: 'Gin' }
+      ],
+      defaultValue: 'node'
+    });
   }
 
   const isPythonBackend = backend === 'django' || backend === 'fastapi';
-  if (isPythonBackend && !pythonInstalled) {
-    console.log(colors.yellow(`\n⚠️  Warning: Python was not found in your PATH.`));
-    console.log(colors.yellow(`   The ${backend === 'django' ? 'Django' : 'FastAPI'} backend requires Python 3.10+.`));
-    console.log(colors.yellow(`   Install Python from https://www.python.org\n`));
-  }
-
   const isGoBackend = backend === 'gin';
-  if (isGoBackend && !goInstalled) {
-    console.log(colors.yellow(`\n⚠️  Warning: Go was not found in your PATH.`));
-    console.log(colors.yellow(`   The Go + Gin backend requires Go 1.23+.`));
-    console.log(colors.yellow(`   Install Go from https://go.dev/dl/\n`));
+  const isNestJS = backend === 'nestjs';
+  const backendLabels = {
+    bun: 'Bun + Elysia',
+    node: 'Node.js + Express',
+    nestjs: 'NestJS',
+    laravel: 'PHP + Laravel',
+    django: 'Python + Django',
+    fastapi: 'Python + FastAPI',
+    gin: 'Go + Gin'
+  };
+  const backendLabel = backendLabels[backend] || backendLabels.node;
+  const missingTools = getRequiredTools(backend).filter(tool => !isToolInstalled(tool));
+  if (missingTools.length > 0) {
+    console.log(colors.yellow(`\n⚠️  Warning: Missing backend requirement${missingTools.length > 1 ? 's' : ''}: ${missingTools.map(getToolLabel).join(', ')}.`));
+    console.log(colors.yellow(`   Required for the ${backendLabel} backend on ${device.label}.`));
+    for (const tool of missingTools) {
+      console.log(colors.yellow(`   • ${getToolLabel(tool)}: ${getToolUrl(tool)}`));
+    }
+    console.log(colors.yellow(`   It will be installed automatically during dependency setup if you choose to install now.\n`));
   }
 
   // 5. Package Manager selection
@@ -284,29 +267,16 @@ async function main() {
 
   let pm = options.pm ? options.pm.toLowerCase() : '';
   if (!pm) {
-    const pmList = [
-      { name: 'npm', available: hasCommand('npm') },
-      { name: 'pnpm', available: hasCommand('pnpm') },
-      { name: 'yarn', available: hasCommand('yarn') },
-      { name: 'bun', available: hasCommand('bun') }
-    ];
-
-    console.log(`\n${colors.bold('?')} ${colors.cyan('Select package manager:')}`);
-    pmList.forEach((item, idx) => {
-      const num = idx + 1;
-      const isDefault = item.name === defaultPm;
-      const tag = isDefault ? colors.green('[Recommended]') : (!item.available ? colors.gray('(not installed)') : '');
-      console.log(`  ${colors.cyan(`${num})`)} ${item.name} ${tag}`);
+    pm = await selectOption({
+      message: 'Select package manager',
+      options: [
+        { value: 'npm', label: 'npm' },
+        { value: 'pnpm', label: 'pnpm' },
+        { value: 'yarn', label: 'yarn' },
+        { value: 'bun', label: 'bun' }
+      ],
+      defaultValue: defaultPm
     });
-
-    const defaultIdx = (pmList.findIndex(p => p.name === defaultPm) + 1).toString() || '1';
-    const pmChoice = await prompt(`  Enter choice (1-4)`, defaultIdx);
-    const chosenIndex = parseInt(pmChoice, 10) - 1;
-    if (chosenIndex >= 0 && chosenIndex < pmList.length) {
-      pm = pmList[chosenIndex].name;
-    } else {
-      pm = defaultPm;
-    }
   }
 
   if (!['npm', 'pnpm', 'yarn', 'bun'].includes(pm)) {
@@ -319,17 +289,8 @@ async function main() {
   }
 
   const isLaravel = backend === 'laravel';
-  const isOverlayBackend = isLaravel || isPythonBackend || isGoBackend;
+  const isOverlayBackend = isLaravel || isPythonBackend || isGoBackend || isNestJS;
   const frontendLabel = frontend === 'vue' ? 'Vue 3' : frontend === 'svelte' ? 'Svelte 5' : 'React 19';
-  const backendLabels = {
-    bun: 'Bun + Elysia',
-    node: 'Node.js + Express',
-    laravel: 'PHP + Laravel',
-    django: 'Python + Django',
-    fastapi: 'Python + FastAPI',
-    gin: 'Go + Gin'
-  };
-  const backendLabel = backendLabels[backend] || backendLabels.node;
   const frontendPrefix = frontend === 'react' ? '' : `${frontend}-`;
   const templateKey = `${frontendPrefix}${language}-${isOverlayBackend ? 'node' : backend}`;
   const templateDir = path.join(__dirname, 'templates', templateKey);
@@ -345,6 +306,7 @@ async function main() {
   console.log(`  ${colors.gray('• Frontend:')}        ${colors.cyan(frontendLabel)}`);
   console.log(`  ${colors.gray('• Backend:')}         ${colors.magenta(backendLabel)}`);
   console.log(`  ${colors.gray('• Package Manager:')} ${colors.yellow(pm)}`);
+  console.log(`  ${colors.gray('• Device:')}          ${colors.blue(device.label)}`);
   console.log(`  ${colors.gray('• Dev Flow:')}        ${colors.blue('Frontend proxies /api -> Backend (port 3000)')}`);
   console.log(`  ${colors.gray('• Prod Flow:')}       ${colors.blue('Backend serves frontend build + handles /api')}\n`);
 
@@ -404,13 +366,30 @@ async function main() {
   // Installation prompt if not provided
   let shouldInstall = options.install;
   if (shouldInstall === null) {
-    const installChoice = await prompt(`${colors.bold('?')} Install dependencies now using ${colors.cyan(pm)}? (Y/n)`, 'y');
-    shouldInstall = installChoice.toLowerCase() !== 'n';
+    const installChoice = await selectOption({
+      message: `Install dependencies now using ${pm}?`,
+      options: [
+        { value: 'y', label: 'Yes' },
+        { value: 'n', label: 'No' }
+      ],
+      defaultValue: 'y'
+    });
+    shouldInstall = installChoice === 'y';
   }
 
   let backendSetupDone = !isOverlayBackend;
 
   if (shouldInstall) {
+    // Detect the device, then install any missing backend runtimes/frameworks
+    // through the platform-appropriate package manager or official installer.
+    const stillMissing = getRequiredTools(backend).filter(tool => !isToolInstalled(tool));
+    if (stillMissing.length > 0) {
+      console.log(`\n${colors.bold('Setting up missing backend frameworks...')}`);
+      console.log(`  ${colors.gray('• Device:')} ${colors.cyan(device.label)}`);
+      console.log(`  ${colors.gray('• Missing:')} ${colors.yellow(stillMissing.map(getToolLabel).join(', '))}`);
+      ensureBackendTools(stillMissing, device);
+    }
+
     console.log(`\n${colors.bold('Installing dependencies with ' + pm + '...')}`);
     try {
       console.log(colors.gray(`$ cd ${targetName} && ${pm} install`));
@@ -444,7 +423,7 @@ async function main() {
           console.log(colors.yellow(`\nSkipping ${backend === 'django' ? 'Django' : 'FastAPI'} backend setup: Python was not found.`));
         }
       } else if (isGoBackend) {
-        if (goInstalled) {
+        if (isToolInstalled('go')) {
           console.log(colors.gray(`$ cd ${targetName}/backend && go mod tidy`));
           execSync('go mod tidy', { cwd: backendDir, stdio: 'inherit' });
           backendSetupDone = true;
@@ -455,10 +434,11 @@ async function main() {
         const backendModules = path.join(backendDir, 'node_modules');
         // If backend node_modules is not populated (e.g. if workspaces didn't link backend or backend uses bun)
         if (fs.existsSync(backendDir) && !fs.existsSync(backendModules)) {
-          const bInstallCmd = (backend === 'bun' && bunInstalled) ? 'bun install' : `${pm} install`;
+          const bInstallCmd = (backend === 'bun' && isToolInstalled('bun')) ? 'bun install' : `${pm} install`;
           console.log(colors.gray(`$ cd ${targetName}/backend && ${bInstallCmd}`));
           execSync(bInstallCmd, { cwd: backendDir, stdio: 'inherit' });
         }
+        if (isNestJS) backendSetupDone = true;
       }
       console.log(colors.green('\nDependencies installed successfully!'));
     } catch (err) {
@@ -480,16 +460,17 @@ ${colors.bold('Inside that directory, you can run:')}
   ${isLaravel && !backendSetupDone ? colors.cyan('cd backend && composer install && composer setup && cd ..') : ''}
   ${isPythonBackend && !backendSetupDone ? colors.cyan('cd backend && python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && cd ..') : ''}
   ${isGoBackend && !backendSetupDone ? colors.cyan('cd backend && go mod tidy && cd ..') : ''}
+  ${isNestJS && !backendSetupDone ? colors.cyan(`cd backend && ${pm} install && cd ..`) : ''}
 
-  ${colors.bold('1. Development Mode (Runs Frontend + Proxies /api to Backend):')}
+  ${colors.bold('• Development Mode (Runs Frontend + Proxies /api to Backend):')}
      ${colors.cyan(`${displayRun} dev:full`)}
      ${colors.gray('→ Frontend: http://localhost:5173')}
      ${colors.gray('→ Backend API: http://localhost:3000/api')}
 
-  ${colors.bold('2. Production Build (Builds Frontend into Backend Static Host):')}
+  ${colors.bold('• Production Build (Builds Frontend into Backend Static Host):')}
      ${colors.cyan(`${displayRun} build`)}
 
-  ${colors.bold('3. Production Server (Runs Backend serving both Frontend & /api):')}
+  ${colors.bold('• Production Server (Runs Backend serving both Frontend & /api):')}
      ${colors.cyan(`${displayStart}`)}
      ${colors.gray('→ Unified app: http://localhost:3000')}
 
