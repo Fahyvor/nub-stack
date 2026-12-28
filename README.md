@@ -1,6 +1,6 @@
 # nub-stack
 
-> The Dual-Mode Full-Stack Scaffolder for JavaScript and TypeScript.
+> The Dual-Mode Full-Stack Scaffolder for React, Vue, JavaScript and TypeScript.
 > Inspired by the architectural elegance of **match-nexx**.
 
 `nub-stack` is an ultra-fast CLI library to spin up full-stack projects configured with an intuitive, unified serving cycle:
@@ -38,18 +38,22 @@ bun create nub-stack my-app
 
 Interactive prompts or CLI flags let you customize your project:
 
-### 1. Language Options
-- **TypeScript**: Complete end-to-end typing for both React frontend and backend routes.
+### 1. Frontend Framework
+- **React 19**: Vite + `@vitejs/plugin-react` (default).
+- **Vue 3**: Vite + `@vitejs/plugin-vue` with `<script setup>` single-file components.
+
+### 2. Language Options
+- **TypeScript**: Complete end-to-end typing for both frontend and backend routes.
 - **JavaScript**: Clean, modern ES modules for both frontend and backend.
 
-### 2. Styling
+### 3. Styling
 - **Tailwind CSS v4**: Preconfigured on all frontend templates using `@tailwindcss/vite` and `@import "tailwindcss";` (no `tailwind.config.js` needed).
 
-### 3. Backend Options
+### 4. Backend Options
 - **Bun + Elysia**: Ultra-fast, lightweight HTTP framework (the signature architecture used in `match-nexx`).
 - **Node.js + Express**: Universal compatibility for any standard Node environment or host.
 
-### 4. Package Managers
+### 5. Package Managers
 Full, native support with automatic workspaces for:
 - **npm**: Uses standard npm workspaces (`workspaces: ["backend"]`).
 - **pnpm**: Configures `pnpm-workspace.yaml` and enables native build scripts (`onlyBuiltDependencies: ["esbuild"]`).
@@ -68,6 +72,8 @@ npx nub-stack [project-name] [options]
 |------|-------------|
 | `--ts, --typescript` | Use TypeScript for both frontend and backend |
 | `--js, --javascript` | Use JavaScript for both frontend and backend |
+| `--react, --reactjs` | Use React 19 frontend (default) |
+| `--vue, --vuejs` | Use Vue 3 frontend |
 | `--bun, --elysia` | Use Bun + Elysia backend |
 | `--node, --express` | Use Node.js + Express backend |
 | `--install` | Automatically install dependencies |
@@ -91,6 +97,12 @@ npx nub-stack my-app --ts --node --pnpm --install
 
 # JavaScript + Node.js Express with npm
 npx nub-stack my-app --js --node --npm
+
+# TypeScript + Vue 3 + Node.js Express with npm
+npx nub-stack my-app --ts --vue --node --npm
+
+# JavaScript + Vue 3 + Bun + Elysia with bun
+npx nub-stack my-app --js --vue --bun --pm bun
 ```
 
 ---
@@ -105,9 +117,10 @@ my-app/
 │   ├── public/               # Target directory for built frontend assets
 │   ├── .env.example
 │   └── package.json
-├── src/                      # Frontend application (React 19)
-│   ├── App.tsx               # Styled with Tailwind CSS v4 & demonstrates /api/health
-│   ├── main.tsx
+├── src/                      # Frontend application (React 19 or Vue 3)
+│   ├── App.tsx               # React: styled with Tailwind CSS v4 & demonstrates /api/health
+│   ├── App.vue               # Vue 3 alternative (<script setup> SFC)
+│   ├── main.tsx / main.ts    # Frontend entrypoint
 │   └── index.css             # Tailwind CSS v4 entrypoint (@import "tailwindcss")
 ├── index.html
 ├── vite.config.ts            # Configured with @tailwindcss/vite and /api proxy
@@ -142,7 +155,7 @@ my-app/
 - The backend serves:
   - `/api/*` -> Handled by backend route handlers.
   - `/assets/*` -> Direct static asset serving with caching.
-  - `/*` -> SPA fallback returning `index.html` for frontend client-side router (e.g. React Router).
+  - `/*` -> SPA fallback returning `index.html` for frontend client-side router (e.g. React Router / Vue Router).
 
 ---
 

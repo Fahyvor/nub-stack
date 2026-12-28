@@ -24,6 +24,7 @@ function parseArgs() {
   const options = {
     projectName: '',
     language: '', // 'ts' or 'js'
+    frontend: '', // 'react' or 'vue'
     backend: '',  // 'bun' or 'node'
     install: null,
     pm: '',
@@ -38,6 +39,10 @@ function parseArgs() {
       options.language = 'ts';
     } else if (arg === '--js' || arg === '--javascript') {
       options.language = 'js';
+    } else if (arg === '--vue' || arg === '--vuejs') {
+      options.frontend = 'vue';
+    } else if (arg === '--react' || arg === '--reactjs') {
+      options.frontend = 'react';
     } else if (arg === '--bun' || arg === '--elysia') {
       options.backend = 'bun';
     } else if (arg === '--node' || arg === '--express') {
@@ -113,6 +118,8 @@ ${colors.bold('USAGE:')}
 ${colors.bold('OPTIONS:')}
   ${colors.green('--ts, --typescript')}    Use TypeScript for both frontend & backend
   ${colors.green('--js, --javascript')}    Use JavaScript for both frontend & backend
+  ${colors.green('--react, --reactjs')}    Use React 19 frontend (default)
+  ${colors.green('--vue, --vuejs')}        Use Vue 3 frontend
   ${colors.green('--bun, --elysia')}       Use Bun + Elysia backend (match-nexx style)
   ${colors.green('--node, --express')}     Use Node.js + Express backend (universal)
   ${colors.green('--install')}             Automatically install dependencies
@@ -169,7 +176,17 @@ async function main() {
     language = choice === '2' ? 'js' : 'ts';
   }
 
-  // 3. Backend: Bun + Elysia or Node + Express
+  // 3. Frontend: React or Vue
+  let frontend = options.frontend;
+  if (!frontend) {
+    console.log(`\n${colors.bold('?')} ${colors.cyan('Select frontend framework:')}`);
+    console.log(`  ${colors.cyan('1)')} React ${colors.gray('(React 19 + Vite)')} ${colors.green('[Recommended]')}`);
+    console.log(`  ${colors.cyan('2)')} Vue.js ${colors.gray('(Vue 3 + Vite)')}`);
+    const choice = await prompt(`  Enter choice (1-2)`, '1');
+    frontend = choice === '2' ? 'vue' : 'react';
+  }
+
+  // 4. Backend: Bun + Elysia or Node + Express
   const bunInstalled = hasCommand('bun');
   let backend = options.backend;
   if (!backend) {
@@ -192,7 +209,7 @@ async function main() {
     console.log(colors.yellow(`   You can install Bun from https://bun.sh\n`));
   }
 
-  // 4. Package Manager selection
+  // 5. Package Manager selection
   const invokedPm = detectInvokedPackageManager();
   let defaultPm = 'npm';
   if (options.pm) {
@@ -247,7 +264,8 @@ async function main() {
     console.log(colors.yellow(`\n⚠️  Warning: "${pm}" is not detected in your PATH. Please ensure it is installed.`));
   }
 
-  const templateKey = `${language}-${backend}`;
+  const templateKey = `${frontend === 'vue' ? 'vue-' : ''}${language}-${backend}`;
+  const frontendLabel = frontend === 'vue' ? 'Vue 3' : 'React 19';
   const templateDir = path.join(__dirname, 'templates', templateKey);
 
   if (!fs.existsSync(templateDir)) {
@@ -258,6 +276,7 @@ async function main() {
   console.log(`\n${colors.bold('Scaffolding nub-stack project...')}`);
   console.log(`  ${colors.gray('• Destination:')}     ${colors.cyan(targetDir)}`);
   console.log(`  ${colors.gray('• Flavor:')}          ${colors.green(language === 'ts' ? 'TypeScript' : 'JavaScript')}`);
+  console.log(`  ${colors.gray('• Frontend:')}        ${colors.cyan(frontendLabel)}`);
   console.log(`  ${colors.gray('• Backend:')}         ${colors.magenta(backend === 'bun' ? 'Bun + Elysia' : 'Node.js + Express')}`);
   console.log(`  ${colors.gray('• Package Manager:')} ${colors.yellow(pm)}`);
   console.log(`  ${colors.gray('• Dev Flow:')}        ${colors.blue('Frontend proxies /api -> Backend (port 3000)')}`);
@@ -270,6 +289,7 @@ async function main() {
   copyDir(templateDir, targetDir, {
     '{{PROJECT_NAME}}': path.basename(targetDir),
     '{{LANGUAGE}}': language,
+    '{{FRONTEND}}': frontendLabel,
     '{{BACKEND}}': backend,
     '{{PM}}': pm,
     '{{RUN}}': scriptRun,
