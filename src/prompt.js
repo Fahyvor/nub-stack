@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import readline from 'node:readline';
 import { colors } from './colors.js';
 
+export const BACK = Symbol('back');
+
 let pipedLines = null;
 let pipedIndex = 0;
 
@@ -19,7 +21,60 @@ function readPipedLine() {
   return '';
 }
 
-export function prompt(question, defaultVal = '') {
+function isBackInput(answer) {
+  return ['back', 'b', 'left', '..', '<'].includes(String(answer || '').trim().toLowerCase());
+}
+
+function promptWithBack(promptText, defaultVal) {
+  return new Promise(resolve => {
+    const stdin = process.stdin;
+    let value = '';
+    let settled = false;
+    process.stdout.write(`${promptText}${colors.dim(' [←/Esc to go back]')}`);
+
+    const cleanup = () => {
+      stdin.removeListener('keypress', onKeypress);
+      if (typeof stdin.setRawMode === 'function') stdin.setRawMode(false);
+      stdin.pause();
+    };
+
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      process.stdout.write('\n');
+      resolve(result);
+    };
+
+    const onKeypress = (str, key = {}) => {
+      if (key.ctrl && key.name === 'c') {
+        cleanup();
+        process.stdout.write('\n');
+        process.exit(130);
+      }
+      if (key.name === 'left' || key.name === 'escape') {
+        finish(BACK);
+      } else if (key.name === 'return' || key.name === 'enter') {
+        finish(value.trim() || defaultVal);
+      } else if (key.name === 'backspace') {
+        if (value.length > 0) {
+          value = value.slice(0, -1);
+          process.stdout.write('\b \b');
+        }
+      } else if (str && !key.ctrl && !key.meta && str >= ' ') {
+        value += str;
+        process.stdout.write(str);
+      }
+    };
+
+    readline.emitKeypressEvents(stdin);
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.on('keypress', onKeypress);
+  });
+}
+
+export function prompt(question, defaultVal = '', { allowBack = false } = {}) {
   const promptText = defaultVal
     ? `${question} ${colors.gray(`(${defaultVal})`)}: `
     : `${question}: `;
@@ -27,7 +82,14 @@ export function prompt(question, defaultVal = '') {
   if (!process.stdin.isTTY) {
     const answer = readPipedLine();
     process.stdout.write(`${promptText}${answer}\n`);
+    if (allowBack && isBackInput(answer)) {
+      return Promise.resolve(BACK);
+    }
     return Promise.resolve((answer || '').trim() || defaultVal);
+  }
+
+  if (allowBack) {
+    return promptWithBack(promptText, defaultVal);
   }
 
   return new Promise(resolve => {
@@ -49,6 +111,61 @@ export function prompt(question, defaultVal = '') {
   });
 }
 
+export function promptHidden(question) {
+  const promptText = `${question}: `;
+
+  if (!process.stdin.isTTY) {
+    const answer = readPipedLine();
+    process.stdout.write(`${promptText}\n`);
+    return Promise.resolve((answer || '').trim());
+  }
+
+  return new Promise(resolve => {
+    const stdin = process.stdin;
+    let value = '';
+    let settled = false;
+    process.stdout.write(promptText);
+
+    const cleanup = () => {
+      stdin.removeListener('keypress', onKeypress);
+      if (typeof stdin.setRawMode === 'function') stdin.setRawMode(false);
+      stdin.pause();
+    };
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      process.stdout.write('\n');
+      resolve(value.trim());
+    };
+
+    const onKeypress = (str, key = {}) => {
+      if (key.ctrl && key.name === 'c') {
+        cleanup();
+        process.stdout.write('\n');
+        process.exit(130);
+      }
+      if (key.name === 'return' || key.name === 'enter') {
+        finish();
+      } else if (key.name === 'backspace') {
+        if (value.length > 0) {
+          value = value.slice(0, -1);
+          process.stdout.write('\b \b');
+        }
+      } else if (str && !key.ctrl && !key.meta && str >= ' ') {
+        value += str;
+        process.stdout.write('*');
+      }
+    };
+
+    readline.emitKeypressEvents(stdin);
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.on('keypress', onKeypress);
+  });
+}
+
 function isInteractiveTerminal() {
   return Boolean(
     process.stdin.isTTY &&
@@ -62,20 +179,25 @@ function findDefaultIndex(options, defaultValue) {
   return index === -1 ? 0 : index;
 }
 
-export function selectOption({ message, options, defaultValue, hint }) {
+export function selectOption({ message, options, defaultValue, hint, allowBack = false }) {
   const defaultIndex = findDefaultIndex(options, defaultValue);
 
   if (!isInteractiveTerminal()) {
-    return selectFallback({ message, options, defaultValue, defaultIndex });
+    return selectFallback({ message, options, defaultIndex, allowBack });
   }
 
   return new Promise(resolve => {
     let index = defaultIndex;
-    const totalLines = options.length + 1;
+    const backIndex = options.length;
+    const itemCount = options.length + (allowBack ? 1 : 0);
+    const totalLines = itemCount + 1;
 
     const render = () => {
+      const defaultHint = allowBack
+        ? 'Use ↑/↓ to move, Enter to select, ←/Esc to go back'
+        : 'Use ↑/↓ to move, Enter to select';
       const rows = [
-        `${colors.bold('?')} ${colors.cyan(message)} ${colors.dim(hint || 'Use ↑/↓ to move, Enter to select')}`
+        `${colors.bold('?')} ${colors.cyan(message)} ${colors.dim(hint || defaultHint)}`
       ];
 
       options.forEach((option, i) => {
@@ -86,6 +208,13 @@ export function selectOption({ message, options, defaultValue, hint }) {
         const tag = option.tag ? ` ${option.tag}` : '';
         rows.push(`  ${bullet} ${label}${description}${tag}`);
       });
+
+      if (allowBack) {
+        const selected = index === backIndex;
+        const bullet = selected ? colors.green('•') : colors.gray('•');
+        const label = selected ? colors.bold(colors.cyan('← Back')) : colors.dim('← Back');
+        rows.push(`  ${bullet} ${label}`);
+      }
 
       process.stdout.write(`${rows.join('\n')}\n`);
     };
@@ -106,6 +235,11 @@ export function selectOption({ message, options, defaultValue, hint }) {
     const confirm = () => {
       cleanup();
       clearMenu();
+      if (allowBack && index === backIndex) {
+        process.stdout.write(`${colors.bold('?')} ${colors.cyan(message)} ${colors.dim('← Back')}\n`);
+        resolve(BACK);
+        return;
+      }
       process.stdout.write(`${colors.bold('?')} ${colors.cyan(message)} ${colors.green(options[index].label)}\n`);
       resolve(options[index].value);
     };
@@ -117,12 +251,18 @@ export function selectOption({ message, options, defaultValue, hint }) {
         process.exit(130);
       }
 
+      if (allowBack && (key.name === 'left' || key.name === 'escape' || key.name === 'backspace')) {
+        index = backIndex;
+        confirm();
+        return;
+      }
+
       if (key.name === 'up' || key.name === 'k') {
-        index = (index - 1 + options.length) % options.length;
+        index = (index - 1 + itemCount) % itemCount;
         clearMenu();
         render();
       } else if (key.name === 'down' || key.name === 'j') {
-        index = (index + 1) % options.length;
+        index = (index + 1) % itemCount;
         clearMenu();
         render();
       } else if (key.name === 'return' || key.name === 'enter') {
@@ -142,14 +282,19 @@ export function selectOption({ message, options, defaultValue, hint }) {
   });
 }
 
-function selectFallback({ message, options, defaultIndex }) {
+function selectFallback({ message, options, defaultIndex, allowBack = false }) {
   console.log(`\n${colors.bold('?')} ${colors.cyan(message)}`);
   options.forEach(option => {
     console.log(`  • ${option.label}`);
   });
+  if (allowBack) {
+    console.log('  • ← Back');
+  }
 
   return prompt('  Choose', options[defaultIndex].value).then(answer => {
     const normalized = answer.toLowerCase();
+    if (allowBack && isBackInput(normalized)) return BACK;
+
     const byValue = options.find(option => option.value.toLowerCase() === normalized);
     if (byValue) return byValue.value;
 

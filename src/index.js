@@ -4,7 +4,23 @@ import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { colors } from './colors.js';
 import { copyDir, applyBackendOverlay } from './generator.js';
-import { prompt, selectOption } from './prompt.js';
+import { prompt, selectOption, BACK } from './prompt.js';
+import {
+  ExpectedError,
+  ensurePaidAccess,
+  runLoginCommand,
+  runLogoutCommand,
+  runWhoamiCommand,
+  describeSubscription
+} from './auth.js';
+import {
+  PAID_TEMPLATES,
+  PAYMENT_PROVIDERS,
+  resolveTemplateName,
+  resolvePaymentProvider,
+  isPaidTemplate,
+  applyPaidTemplate
+} from './paid.js';
 import {
   hasCommand,
   refreshPath,
@@ -29,22 +45,66 @@ ${colors.magenta(colors.bold('  |_| \\_|\\___/|____/      |____/ |_| /_/   \\_\\
 ${colors.dim('  Dual-Mode Full-Stack Scaffolder • dev proxy /api ⇄ prod static server')}
 `;
 
+const COMMANDS = new Set(['login', 'logout', 'whoami', 'templates']);
+
 function parseArgs() {
   const args = process.argv.slice(2);
   const options = {
+    command: '',
     projectName: '',
     language: '', // 'ts' or 'js'
     frontend: '', // 'react', 'vue' or 'svelte'
     backend: '',  // 'bun', 'node', 'nestjs', 'laravel', 'django', 'fastapi' or 'gin'
+    template: '', // 'basic' or 'saas-website'
+    paymentProvider: '', // 'stripe', 'paystack' or 'flutterwave'
+    token: '',
+    email: '',
+    apiUrl: '',
     install: null,
     pm: '',
     help: false
   };
 
-  for (let i = 0; i < args.length; i++) {
+  let startIndex = 0;
+  if (args.length > 0 && COMMANDS.has(args[0])) {
+    options.command = args[0];
+    startIndex = 1;
+  }
+
+  for (let i = startIndex; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--help' || arg === '-h') {
       options.help = true;
+    } else if (arg === '--template' && args[i + 1]) {
+      options.template = args[++i];
+    } else if (arg.startsWith('--template=')) {
+      options.template = arg.split('=')[1];
+    } else if (arg === '--website' || arg === '--saas' || arg === '--paid') {
+      options.template = 'saas-website';
+    } else if (arg === '--basic' || arg === '--starter') {
+      options.template = 'basic';
+    } else if (arg === '--payments' || arg === '--payment') {
+      if (args[i + 1]) options.paymentProvider = args[++i];
+    } else if (arg.startsWith('--payments=') || arg.startsWith('--payment=')) {
+      options.paymentProvider = arg.split('=')[1];
+    } else if (arg === '--stripe') {
+      options.paymentProvider = 'stripe';
+    } else if (arg === '--paystack') {
+      options.paymentProvider = 'paystack';
+    } else if (arg === '--flutterwave') {
+      options.paymentProvider = 'flutterwave';
+    } else if (arg === '--token' && args[i + 1]) {
+      options.token = args[++i];
+    } else if (arg.startsWith('--token=')) {
+      options.token = arg.split('=')[1];
+    } else if (arg === '--email' && args[i + 1]) {
+      options.email = args[++i];
+    } else if (arg.startsWith('--email=')) {
+      options.email = arg.split('=')[1];
+    } else if (arg === '--api-url' && args[i + 1]) {
+      options.apiUrl = args[++i];
+    } else if (arg.startsWith('--api-url=')) {
+      options.apiUrl = arg.split('=')[1];
     } else if (arg === '--ts' || arg === '--typescript') {
       options.language = 'ts';
     } else if (arg === '--js' || arg === '--javascript') {
@@ -111,9 +171,15 @@ ${colors.bold('USAGE:')}
   ${colors.cyan('yarn create nub-stack')} [project-name] [options]
   ${colors.cyan('bun create nub-stack')} [project-name] [options]
 
+${colors.bold('COMMANDS:')}
+  ${colors.green('login')}                  Authenticate with your elreytechnologies.com account
+  ${colors.green('logout')}                 Remove saved account credentials
+  ${colors.green('whoami')}                 Show account and monthly subscription status
+  ${colors.green('templates')}              List available project templates
+
 ${colors.bold('OPTIONS:')}
-  ${colors.green('--ts, --typescript')}    Use TypeScript for frontend (and Bun/Node backend)
-  ${colors.green('--js, --javascript')}    Use JavaScript for frontend (and Bun/Node backend)
+  ${colors.green('--ts, --typescript')}    Use TypeScript for frontend (and Bun/Node/NestJS backend)
+  ${colors.green('--js, --javascript')}    Use JavaScript for frontend (and Bun/Node/NestJS backend)
   ${colors.green('--react, --reactjs')}    Use React 19 frontend (default)
   ${colors.green('--vue, --vuejs')}        Use Vue 3 frontend
   ${colors.green('--svelte, --sveltejs')}  Use Svelte 5 frontend
@@ -124,22 +190,68 @@ ${colors.bold('OPTIONS:')}
   ${colors.green('--django')}              Use Python + Django backend
   ${colors.green('--fastapi')}             Use Python + FastAPI backend
   ${colors.green('--gin, --go')}           Use Go + Gin backend
+  ${colors.green('--template <basic|saas-website>')} Project template (default: basic; website templates coming soon)
+  ${colors.green('--website, --saas')}     Use the paid SaaS Website template (needs active subscription)
+  ${colors.green('--payments <provider>')} Payment provider: stripe, paystack or flutterwave
+  ${colors.green('--stripe')}              Use Stripe for the website template
+  ${colors.green('--paystack')}            Use Paystack for the website template
+  ${colors.green('--flutterwave')}         Use Flutterwave for the website template
   ${colors.green('--install')}             Install dependencies and any missing backend runtimes
   ${colors.green('--no-install')}          Skip dependency installation
   ${colors.green('--pm <npm|pnpm|bun|yarn>')} Package manager to use
   ${colors.green('--yarn')}                Use yarn as package manager
   ${colors.green('--pnpm')}                Use pnpm as package manager
   ${colors.green('--npm')}                 Use npm as package manager
+  ${colors.green('--token <token>')}       Account token for login / paid template access
+  ${colors.green('--api-url <url>')}       Override the account service URL
   ${colors.green('-h, --help')}            Show this help message
 
 ${colors.bold('ARCHITECTURE:')}
   • ${colors.bold('Development')}: Frontend dev server (Vite) proxies ${colors.cyan('/api')} to backend.
   • ${colors.bold('Production')}: Frontend builds into backend public dir; backend serves frontend & ${colors.cyan('/api')}.
+
+${colors.bold('PAID TEMPLATES:')}
+  Website templates include Tailwind CSS, JWT auth, a dashboard, pricing and
+  Stripe / Paystack / Flutterwave monthly checkout. Paid access is verified
+  through your logged-in elreytechnologies.com account:
+    ${colors.cyan('npx nub-stack login')} → ${colors.cyan('npx nub-stack my-site --website --payments stripe')}
 `);
+}
+
+function handleTemplatesCommand() {
+  console.log(colors.bold('\nProject templates'));
+  console.log(`  ${colors.gray('•')} ${colors.bold('basic')} — free dual-mode starter (default)`);
+  for (const template of Object.values(PAID_TEMPLATES)) {
+    console.log(`  ${colors.gray('•')} ${colors.bold(template.id)} ${colors.yellow('(Coming soon)')} — ${template.description}`);
+  }
+  console.log(`\n${colors.bold('Payment providers')}`);
+  for (const provider of Object.values(PAYMENT_PROVIDERS)) {
+    console.log(`  ${colors.gray('•')} ${provider.label} ${colors.gray(`(${provider.envKey})`)}`);
+  }
+  console.log(`\nPaid templates require an active monthly subscription on elreytechnologies.com. Run ${colors.cyan('nub-stack login')} first, then:`);
+  console.log(`  ${colors.cyan('npx nub-stack my-site --website --payments stripe')}`);
 }
 
 async function main() {
   const options = parseArgs();
+
+  if (options.command === 'login') {
+    await runLoginCommand(options);
+    return;
+  }
+  if (options.command === 'logout') {
+    await runLogoutCommand();
+    return;
+  }
+  if (options.command === 'whoami') {
+    const code = await runWhoamiCommand(options);
+    if (code) process.exit(code);
+    return;
+  }
+  if (options.command === 'templates') {
+    handleTemplatesCommand();
+    return;
+  }
 
   if (options.help) {
     printHelp();
@@ -149,25 +261,179 @@ async function main() {
   console.log(BANNER);
   refreshPath();
 
-  // 1. Frontend framework: React, Vue, or Svelte (required, asked first)
-  let frontend = options.frontend;
-  if (!frontend) {
-    frontend = await selectOption({
-      message: 'Select frontend framework',
-      options: [
-        { value: 'react', label: 'React' },
-        { value: 'vue', label: 'Vue' },
-        { value: 'svelte', label: 'Svelte' }
-      ],
-      defaultValue: 'react'
-    });
+  // Resolve the selected template up front so conditional steps (payments)
+  // can participate in the back-navigable wizard.
+  const templateInput = options.template || 'basic';
+  const template = resolveTemplateName(templateInput);
+  if (!template) {
+    throw new ExpectedError(
+      `Unknown template "${templateInput}". Available templates: basic, ${Object.keys(PAID_TEMPLATES).join(', ')}.`
+    );
+  }
+  const isPaid = isPaidTemplate(template);
+  const templateMeta = isPaid
+    ? PAID_TEMPLATES[template]
+    : { label: 'Basic starter' };
+
+  const device = detectDevice();
+  const bunInstalled = isToolInstalled('bun');
+
+  const state = {
+    startMode: options.template ? 'own' : '',
+    frontend: options.frontend || '',
+    projectName: options.projectName || '',
+    language: options.language || '',
+    backend: options.backend || '',
+    paymentProvider: options.paymentProvider ? options.paymentProvider.toLowerCase() : '',
+    pm: options.pm ? options.pm.toLowerCase() : '',
+    install: options.install
+  };
+
+  const steps = [];
+  if (!options.template) steps.push('startMode');
+  if (!options.frontend) steps.push('frontend');
+  if (!options.projectName) steps.push('projectName');
+  if (!options.language) steps.push('language');
+  if (!options.backend) steps.push('backend');
+  if (isPaid && !state.paymentProvider) steps.push('paymentProvider');
+  if (!options.pm) steps.push('pm');
+  if (options.install === null) steps.push('install');
+
+  const getDefaultPackageManager = () => {
+    const invokedPm = detectInvokedPackageManager();
+    if (invokedPm && hasCommand(invokedPm)) return invokedPm;
+    if (state.backend === 'bun' && bunInstalled) return 'bun';
+    if (hasCommand('pnpm')) return 'pnpm';
+    if (hasCommand('yarn')) return 'yarn';
+    if (hasCommand('bun')) return 'bun';
+    return 'npm';
+  };
+
+  // Wizard with back navigation: ←/Esc (or the ← Back menu item) returns to
+  // the previous prompt without losing earlier answers.
+  let cursor = 0;
+  while (cursor < steps.length) {
+    const step = steps[cursor];
+    const allowBack = cursor > 0;
+    let result;
+
+    if (step === 'startMode') {
+      while (true) {
+        result = await selectOption({
+          message: 'How would you like to start?',
+          options: [
+            { value: 'own', label: 'Build on your own', description: 'Choose your own frontend and backend language' },
+            { value: 'template', label: 'Use a template (Coming soon)', description: 'Prebuilt website templates' }
+          ],
+          defaultValue: state.startMode || 'own',
+          allowBack
+        });
+        if (result === BACK) break;
+        if (result === 'template') {
+          console.log(colors.yellow('\nTemplates are coming soon. Please choose "Build on your own" to continue.\n'));
+          continue;
+        }
+        state.startMode = result;
+        break;
+      }
+    } else if (step === 'frontend') {
+      result = await selectOption({
+        message: 'Select frontend framework',
+        options: [
+          { value: 'react', label: 'React' },
+          { value: 'vue', label: 'Vue' },
+          { value: 'svelte', label: 'Svelte' }
+        ],
+        defaultValue: state.frontend || 'react',
+        allowBack
+      });
+      if (result !== BACK) state.frontend = result;
+    } else if (step === 'projectName') {
+      result = await prompt(
+        `${colors.bold('?')} ${colors.cyan('Project name')}`,
+        state.projectName || 'my-nub-stack-app',
+        { allowBack }
+      );
+      if (result !== BACK) state.projectName = result;
+    } else if (step === 'language') {
+      result = await selectOption({
+        message: 'Select language',
+        options: [
+          { value: 'ts', label: 'TypeScript' },
+          { value: 'js', label: 'JavaScript' }
+        ],
+        defaultValue: state.language || 'ts',
+        allowBack
+      });
+      if (result !== BACK) state.language = result;
+    } else if (step === 'backend') {
+      result = await selectOption({
+        message: 'Select backend framework',
+        options: [
+          { value: 'node', label: 'Node.js + Express' },
+          { value: 'nestjs', label: 'NestJS' },
+          { value: 'bun', label: 'Bun + Elysia' },
+          { value: 'laravel', label: 'Laravel 12' },
+          { value: 'django', label: 'Django' },
+          { value: 'fastapi', label: 'FastAPI' },
+          { value: 'gin', label: 'Gin' }
+        ],
+        defaultValue: state.backend || 'node',
+        allowBack
+      });
+      if (result !== BACK) state.backend = result;
+    } else if (step === 'paymentProvider') {
+      result = await selectOption({
+        message: 'Select payment provider',
+        options: [
+          { value: 'stripe', label: 'Stripe' },
+          { value: 'paystack', label: 'Paystack' },
+          { value: 'flutterwave', label: 'Flutterwave' }
+        ],
+        defaultValue: state.paymentProvider || 'stripe',
+        allowBack
+      });
+      if (result !== BACK) state.paymentProvider = result;
+    } else if (step === 'pm') {
+      result = await selectOption({
+        message: 'Select package manager',
+        options: [
+          { value: 'npm', label: 'npm' },
+          { value: 'pnpm', label: 'pnpm' },
+          { value: 'yarn', label: 'yarn' },
+          { value: 'bun', label: 'bun' }
+        ],
+        defaultValue: state.pm || getDefaultPackageManager(),
+        allowBack
+      });
+      if (result !== BACK) state.pm = result;
+    } else if (step === 'install') {
+      result = await selectOption({
+        message: `Install dependencies now using ${state.pm}?`,
+        options: [
+          { value: 'y', label: 'Yes' },
+          { value: 'n', label: 'No' }
+        ],
+        defaultValue: state.install === true ? 'y' : state.install === false ? 'n' : 'y',
+        allowBack
+      });
+      if (result !== BACK) state.install = result === 'y';
+    }
+
+    if (result === BACK) {
+      if (cursor > 0) cursor--;
+      continue;
+    }
+    cursor++;
   }
 
-  // 2. Project name
-  let targetName = options.projectName;
-  if (!targetName) {
-    targetName = await prompt(`${colors.bold('?')} ${colors.cyan('Project name')}`, 'my-nub-stack-app');
-  }
+  const frontend = state.frontend;
+  const targetName = state.projectName;
+  const language = state.language;
+  const backend = state.backend;
+  let pm = state.pm;
+  let paymentProvider = state.paymentProvider;
+  let paidSession = null;
 
   const targetDir = path.resolve(process.cwd(), targetName);
 
@@ -188,39 +454,6 @@ async function main() {
         process.exit(1);
       }
     }
-  }
-
-  // 3. Language: TypeScript or JavaScript (optional, defaults to TypeScript)
-  let language = options.language;
-  if (!language) {
-    language = await selectOption({
-      message: 'Select language',
-      options: [
-        { value: 'ts', label: 'TypeScript' },
-        { value: 'js', label: 'JavaScript' }
-      ],
-      defaultValue: 'ts'
-    });
-  }
-
-  // 4. Backend: Node + Express (default), NestJS, Bun + Elysia, Laravel, Django, FastAPI, Gin
-  const device = detectDevice();
-  const bunInstalled = isToolInstalled('bun');
-  let backend = options.backend;
-  if (!backend) {
-    backend = await selectOption({
-      message: 'Select backend framework',
-      options: [
-        { value: 'node', label: 'Node.js + Express' },
-        { value: 'nestjs', label: 'NestJS' },
-        { value: 'bun', label: 'Bun + Elysia' },
-        { value: 'laravel', label: 'Laravel 12' },
-        { value: 'django', label: 'Django' },
-        { value: 'fastapi', label: 'FastAPI' },
-        { value: 'gin', label: 'Gin' }
-      ],
-      defaultValue: 'node'
-    });
   }
 
   const isPythonBackend = backend === 'django' || backend === 'fastapi';
@@ -246,38 +479,31 @@ async function main() {
     console.log(colors.yellow(`   It will be installed automatically during dependency setup if you choose to install now.\n`));
   }
 
-  // 5. Package Manager selection
-  const invokedPm = detectInvokedPackageManager();
-  let defaultPm = 'npm';
-  if (options.pm) {
-    defaultPm = options.pm.toLowerCase();
-  } else if (invokedPm && hasCommand(invokedPm)) {
-    defaultPm = invokedPm;
-  } else if (backend === 'bun' && bunInstalled) {
-    defaultPm = 'bun';
-  } else if (hasCommand('pnpm')) {
-    defaultPm = 'pnpm';
-  } else if (hasCommand('yarn')) {
-    defaultPm = 'yarn';
-  } else if (hasCommand('bun')) {
-    defaultPm = 'bun';
-  } else {
-    defaultPm = 'npm';
-  }
+  // 4.5. Project template: templates are coming soon in the interactive flow.
+  // The basic starter is used for "Build on your own"; explicit --template flags
+  // remain available for non-interactive use.
+  if (isPaid) {
+    // Paid website templates are gated by the authenticated elreytechnologies.com
+    // session and an active monthly subscription checked on that website.
+    paidSession = await ensurePaidAccess({ apiUrl: options.apiUrl });
 
-  let pm = options.pm ? options.pm.toLowerCase() : '';
-  if (!pm) {
-    pm = await selectOption({
-      message: 'Select package manager',
-      options: [
-        { value: 'npm', label: 'npm' },
-        { value: 'pnpm', label: 'pnpm' },
-        { value: 'yarn', label: 'yarn' },
-        { value: 'bun', label: 'bun' }
-      ],
-      defaultValue: defaultPm
-    });
+    const resolvedProvider = resolvePaymentProvider(paymentProvider || 'stripe');
+    if (!resolvedProvider) {
+      throw new ExpectedError(
+        `Unknown payment provider "${paymentProvider}". Use stripe, paystack or flutterwave.`
+      );
+    }
+    paymentProvider = resolvedProvider;
+
+    const details = describeSubscription(paidSession.subscription);
+    console.log(colors.green(`\n✓ Subscription active (${details.plan}${details.renewal ? `, renews ${details.renewal}` : ''})`));
+  } else {
+    if (paymentProvider) {
+      console.log(colors.yellow('\nPayment provider flags only apply to the paid SaaS Website template. Ignoring.'));
+    }
+    paymentProvider = 'stripe';
   }
+  const providerLabel = PAYMENT_PROVIDERS[paymentProvider]?.label || 'Stripe';
 
   if (!['npm', 'pnpm', 'yarn', 'bun'].includes(pm)) {
     console.log(colors.yellow(`Unknown package manager "${pm}". Defaulting to npm.`));
@@ -303,8 +529,12 @@ async function main() {
   console.log(`\n${colors.bold('Scaffolding nub-stack project...')}`);
   console.log(`  ${colors.gray('• Destination:')}     ${colors.cyan(targetDir)}`);
   console.log(`  ${colors.gray('• Flavor:')}          ${colors.green(language === 'ts' ? 'TypeScript' : 'JavaScript')}`);
+  console.log(`  ${colors.gray('• Template:')}        ${colors.cyan(templateMeta.label)}${isPaid ? colors.magenta(' (paid)') : ''}`);
   console.log(`  ${colors.gray('• Frontend:')}        ${colors.cyan(frontendLabel)}`);
   console.log(`  ${colors.gray('• Backend:')}         ${colors.magenta(backendLabel)}`);
+  if (isPaid) {
+    console.log(`  ${colors.gray('• Payments:')}        ${colors.magenta(providerLabel)}`);
+  }
   console.log(`  ${colors.gray('• Package Manager:')} ${colors.yellow(pm)}`);
   console.log(`  ${colors.gray('• Device:')}          ${colors.blue(device.label)}`);
   console.log(`  ${colors.gray('• Dev Flow:')}        ${colors.blue('Frontend proxies /api -> Backend (port 3000)')}`);
@@ -322,7 +552,11 @@ async function main() {
     '{{PM}}': pm,
     '{{RUN}}': scriptRun,
     '{{BACKEND_RUN}}': backendRun,
-    '{{BACKEND_INSTALL}}': backendInstall
+    '{{BACKEND_INSTALL}}': backendInstall,
+    '{{TEMPLATE}}': template,
+    '{{TEMPLATE_LABEL}}': templateMeta.label,
+    '{{PAYMENT_PROVIDER}}': paymentProvider,
+    '{{PAYMENT_PROVIDER_LABEL}}': providerLabel
   };
 
   copyDir(templateDir, targetDir, replacements);
@@ -334,6 +568,18 @@ async function main() {
       replacements,
       { language, scriptRun, backend }
     );
+  }
+
+  if (isPaid) {
+    applyPaidTemplate({
+      targetDir,
+      template,
+      frontend,
+      language,
+      backend,
+      provider: paymentProvider,
+      replacements
+    });
   }
 
   // Package-manager-specific configuration
@@ -363,19 +609,7 @@ async function main() {
     }
   }
 
-  // Installation prompt if not provided
-  let shouldInstall = options.install;
-  if (shouldInstall === null) {
-    const installChoice = await selectOption({
-      message: `Install dependencies now using ${pm}?`,
-      options: [
-        { value: 'y', label: 'Yes' },
-        { value: 'n', label: 'No' }
-      ],
-      defaultValue: 'y'
-    });
-    shouldInstall = installChoice === 'y';
-  }
+  const shouldInstall = state.install === true;
 
   let backendSetupDone = !isOverlayBackend;
 
@@ -461,6 +695,8 @@ ${colors.bold('Inside that directory, you can run:')}
   ${isPythonBackend && !backendSetupDone ? colors.cyan('cd backend && python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && cd ..') : ''}
   ${isGoBackend && !backendSetupDone ? colors.cyan('cd backend && go mod tidy && cd ..') : ''}
   ${isNestJS && !backendSetupDone ? colors.cyan(`cd backend && ${pm} install && cd ..`) : ''}
+  ${isPaid ? colors.yellow(`Website template (${providerLabel}): copy backend/.env.example → backend/.env and add your keys, or set PAYMENTS_MOCK=true for a local demo.`) : ''}
+  ${isPaid ? colors.yellow('Then create an account at /register and test the checkout flow from /dashboard.') : ''}
 
   ${colors.bold('• Development Mode (Runs Frontend + Proxies /api to Backend):')}
      ${colors.cyan(`${displayRun} dev:full`)}
@@ -479,6 +715,11 @@ ${colors.magenta(colors.bold('Happy building with nub-stack!'))}
 }
 
 main().catch(err => {
-  console.error(colors.red('\nUnexpected error:'), err);
+  if (err && err.expected) {
+    console.error(colors.red(`\n✖ ${err.message}`));
+    if (err.hint) console.error(colors.yellow(`  ${err.hint}`));
+  } else {
+    console.error(colors.red('\nUnexpected error:'), err);
+  }
   process.exit(1);
 });

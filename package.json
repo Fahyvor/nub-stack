@@ -9,7 +9,7 @@
   "main": "./src/index.js",
   "type": "module",
   "scripts": {
-    "test": "node test/cli.test.js",
+    "test": "node test/auth.test.js && node test/cli.test.js",
     "start": "node ./bin/cli.js"
   },
   "keywords": [
