@@ -1,8 +1,8 @@
 <div align="center">
 
-# nub-stack
+# Nub-Stack
 
-**The dual-mode full-stack scaffolder**
+**The dual-mode full-stack Scaffolder**
 
 React · Vue · Svelte · TypeScript · JavaScript · Bun · Node.js · NestJS · Laravel · Django · FastAPI · Go
 
@@ -393,4 +393,4 @@ npm unlink -g nub-stack
 
 ## License
 
-MIT © [Favour](https://github.com/nub-stack)
+MIT © [Favour](https://github.com/Fahyvor)

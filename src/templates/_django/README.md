@@ -1,6 +1,6 @@
 # {{PROJECT_NAME}}
 
-Full-stack application created with [nub-stack](https://github.com/nub-stack).
+Full-stack application created with [nub-stack](https://www.npmjs.com/package/nub-stack).
 
 ## Architecture
 
