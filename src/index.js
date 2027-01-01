@@ -3,7 +3,7 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { colors } from './colors.js';
-import { copyDir, applyBackendOverlay } from './generator.js';
+import { copyDir, applyBackendOverlay, applyPortWiring } from './generator.js';
 import { prompt, selectOption, BACK } from './prompt.js';
 import {
   ExpectedError,
@@ -582,6 +582,9 @@ async function main() {
     });
   }
 
+  // Shared port preflight (all backends): fail fast if the backend port is busy.
+  applyPortWiring(targetDir);
+
   // Package-manager-specific configuration
   if (pm === 'pnpm' && !isOverlayBackend) {
     // Generate pnpm-workspace.yaml so root and backend are treated as workspaces
@@ -702,6 +705,7 @@ ${colors.bold('Inside that directory, you can run:')}
      ${colors.cyan(`${displayRun} dev:full`)}
      ${colors.gray('→ Frontend: http://localhost:5173')}
      ${colors.gray('→ Backend API: http://localhost:3000/api')}
+     ${colors.gray('  Port busy? Stop the other process, or set PORT=<port> (backend + /api proxy follow it).')}
 
   ${colors.bold('• Production Build (Builds Frontend into Backend Static Host):')}
      ${colors.cyan(`${displayRun} build`)}

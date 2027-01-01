@@ -70,16 +70,16 @@ export function applyBackendOverlay(targetDir, overlayDir, replacements, { langu
     const pythonInstall = 'cd backend && python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt';
 
     if (backend === 'laravel') {
-      pkg.scripts['dev:server'] = 'cd backend && php artisan serve --host=0.0.0.0 --port=3000';
-      pkg.scripts.start = 'cd backend && php artisan serve --host=0.0.0.0 --port=3000';
+      pkg.scripts['dev:server'] = 'cd backend && php artisan serve --host=0.0.0.0 --port=${PORT:-3000}';
+      pkg.scripts.start = 'cd backend && php artisan serve --host=0.0.0.0 --port=${PORT:-3000}';
       pkg.scripts['install:backend'] = 'cd backend && composer install';
     } else if (backend === 'django') {
-      pkg.scripts['dev:server'] = 'cd backend && .venv/bin/python manage.py runserver 0.0.0.0:3000';
-      pkg.scripts.start = 'cd backend && .venv/bin/gunicorn config.wsgi:application --bind 0.0.0.0:3000';
+      pkg.scripts['dev:server'] = 'cd backend && .venv/bin/python manage.py runserver 0.0.0.0:${PORT:-3000}';
+      pkg.scripts.start = 'cd backend && .venv/bin/gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-3000}';
       pkg.scripts['install:backend'] = pythonInstall;
     } else if (backend === 'fastapi') {
-      pkg.scripts['dev:server'] = 'cd backend && .venv/bin/uvicorn app.main:app --reload --host 0.0.0.0 --port 3000';
-      pkg.scripts.start = 'cd backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 3000';
+      pkg.scripts['dev:server'] = 'cd backend && .venv/bin/uvicorn app.main:app --reload --host 0.0.0.0 --port ${PORT:-3000}';
+      pkg.scripts.start = 'cd backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-3000}';
       pkg.scripts['install:backend'] = pythonInstall;
     } else {
       throw new Error(`Unknown overlay backend: ${backend}`);
@@ -106,4 +106,28 @@ export function getAvailableTemplates() {
     const fullPath = path.join(templatesDir, f);
     return fs.statSync(fullPath).isDirectory() && !f.startsWith('_');
   });
+}
+
+/**
+ * Add the shared port preflight to a generated project.
+ *
+ * The preflight runs before `dev:full` and fails fast if the backend PORT
+ * (default 3000) is already owned by another application. This keeps the Vite
+ * dev proxy from silently forwarding /api to a foreign server.
+ */
+export function applyPortWiring(targetDir) {
+  const preflightSrc = path.join(__dirname, 'templates', '_shared', 'check-port.mjs');
+  const scriptsDir = path.join(targetDir, 'scripts');
+  fs.mkdirSync(scriptsDir, { recursive: true });
+  fs.copyFileSync(preflightSrc, path.join(scriptsDir, 'check-port.mjs'));
+
+  const pkgPath = path.join(targetDir, 'package.json');
+  if (!fs.existsSync(pkgPath)) return;
+
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+  const devFull = pkg.scripts && pkg.scripts['dev:full'];
+  if (typeof devFull === 'string' && !devFull.includes('check-port.mjs')) {
+    pkg.scripts['dev:full'] = `node scripts/check-port.mjs && ${devFull}`;
+    fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf-8');
+  }
 }

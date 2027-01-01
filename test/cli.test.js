@@ -38,6 +38,16 @@ try {
   if (!defaultPkg.scripts['dev:server'].includes('backend') || !fs.existsSync(path.join(defaultDir, 'vite.config.ts'))) {
     throw new Error('test-default should use Node.js + Express TypeScript backend!');
   }
+  if (!fs.existsSync(path.join(defaultDir, 'scripts/check-port.mjs'))) {
+    throw new Error('test-default missing scripts/check-port.mjs preflight!');
+  }
+  if (!defaultPkg.scripts['dev:full'].includes('check-port.mjs')) {
+    throw new Error('test-default dev:full should run the port preflight!');
+  }
+  const defaultViteConfig = fs.readFileSync(path.join(defaultDir, 'vite.config.ts'), 'utf-8');
+  if (!defaultViteConfig.includes('process.env.PORT')) {
+    throw new Error('test-default vite proxy should honor the PORT override!');
+  }
   console.log('test-default passed!');
 
   // Test 1: Scaffold TypeScript + Bun (Bun PM)
@@ -370,10 +380,10 @@ try {
   if (djangoPkg.scripts.build !== 'tsc -b && vite build' || djangoPkg.scripts['build:backend']) {
     throw new Error('test-django-ts build script should only run the frontend build!');
   }
-  if (!djangoPkg.scripts['dev:server'].includes('manage.py runserver 0.0.0.0:3000') || !djangoPkg.scripts['dev:full'].includes('npm run')) {
+  if (!djangoPkg.scripts['dev:server'].includes('manage.py runserver 0.0.0.0:${PORT:-3000}') || !djangoPkg.scripts['dev:full'].includes('npm run')) {
     throw new Error('test-django-ts dev scripts missing manage.py runserver or npm run!');
   }
-  if (!djangoPkg.scripts.start.includes('gunicorn config.wsgi:application --bind 0.0.0.0:3000')) {
+  if (!djangoPkg.scripts.start.includes('gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-3000}')) {
     throw new Error('test-django-ts start script missing gunicorn!');
   }
   if (!djangoPkg.scripts['install:backend'].includes('venv') || !djangoPkg.scripts['install:backend'].includes('requirements.txt')) {
@@ -425,10 +435,10 @@ try {
   if (fastapiPkg.scripts.build !== 'vite build' || fastapiPkg.scripts['build:backend']) {
     throw new Error('test-fastapi-js build script should only run vite build!');
   }
-  if (!fastapiPkg.scripts['dev:server'].includes('uvicorn app.main:app --reload --host 0.0.0.0 --port 3000')) {
+  if (!fastapiPkg.scripts['dev:server'].includes('uvicorn app.main:app --reload --host 0.0.0.0 --port ${PORT:-3000}')) {
     throw new Error('test-fastapi-js dev:server script missing uvicorn reload command!');
   }
-  if (fastapiPkg.scripts.start !== 'cd backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 3000') {
+  if (fastapiPkg.scripts.start !== 'cd backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-3000}') {
     throw new Error('test-fastapi-js start script missing uvicorn command!');
   }
   if (!fastapiPkg.scripts['dev:full'].includes('pnpm run') || !fastapiPkg.scripts['install:backend'].includes('requirements.txt')) {

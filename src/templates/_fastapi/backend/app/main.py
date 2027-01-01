@@ -38,6 +38,18 @@ def spa_fallback(full_path: str):
     if full_path == "api" or full_path.startswith("api/"):
         raise HTTPException(status_code=404, detail="API route not found")
 
+    # Serve real files at the public root (favicon.ico, robots.txt, ...).
+    # /assets is already handled by the StaticFiles mount above.
+    if full_path:
+        public_root = PUBLIC_DIR.resolve()
+        candidate = (PUBLIC_DIR / full_path).resolve()
+        try:
+            candidate.relative_to(public_root)
+        except ValueError:
+            raise HTTPException(status_code=404)
+        if candidate.is_file():
+            return FileResponse(candidate)
+
     index = PUBLIC_DIR / "index.html"
     if not index.is_file():
         return JSONResponse(

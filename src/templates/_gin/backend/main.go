@@ -44,15 +44,29 @@ func main() {
 	}
 
 	router.NoRoute(func(c *gin.Context) {
-		path := c.Request.URL.Path
-		if path == "/api" || strings.HasPrefix(path, "/api/") {
+		requestPath := c.Request.URL.Path
+		if requestPath == "/api" || strings.HasPrefix(requestPath, "/api/") {
 			c.JSON(http.StatusNotFound, gin.H{"error": "API route not found"})
 			return
 		}
 
-		if strings.HasPrefix(path, "/assets/") {
+		if strings.HasPrefix(requestPath, "/assets/") {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Asset not found"})
 			return
+		}
+
+		// Serve real files at the public root (favicon.ico, robots.txt, ...).
+		if requestPath != "/" {
+			cleanPath := filepath.Clean(strings.TrimPrefix(requestPath, "/"))
+			candidate := filepath.Join(publicDir, cleanPath)
+			if rel, err := filepath.Rel(publicDir, candidate); err != nil || strings.HasPrefix(rel, "..") {
+				c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
+				return
+			}
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				c.File(candidate)
+				return
+			}
 		}
 
 		if _, err := os.Stat(indexFile); err != nil {

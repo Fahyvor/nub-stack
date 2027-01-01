@@ -4,6 +4,7 @@ from django.conf import settings
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_safe
+from django.views.static import serve
 
 PUBLIC_DIR = Path(settings.BASE_DIR) / 'public'
 
@@ -32,6 +33,19 @@ def api_not_found(request):
 
 @require_safe
 def spa(request):
+    # Serve real files at the public root (favicon.ico, robots.txt, ...).
+    # /assets is handled by the dedicated static route in config/urls.py.
+    relative = request.path_info.lstrip('/')
+    if relative:
+        public_root = PUBLIC_DIR.resolve()
+        candidate = (PUBLIC_DIR / relative).resolve()
+        try:
+            candidate.relative_to(public_root)
+        except ValueError:
+            return HttpResponse(status=404)
+        if candidate.is_file():
+            return serve(request, relative, document_root=str(PUBLIC_DIR))
+
     index = PUBLIC_DIR / 'index.html'
     if not index.is_file():
         return HttpResponse(
